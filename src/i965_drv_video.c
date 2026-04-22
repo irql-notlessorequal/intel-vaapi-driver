@@ -1146,7 +1146,8 @@ i965_get_enc_packed_attributes(VADriverContextP ctx, VAProfile profile, VAEntryp
 	return enc_packed_attribs;
 }
 
-static inline bool expose_frame_level_decoding(struct i965_driver_data *const i965, VAProfile profile, VAEntrypoint entrypoint)
+static inline bool
+expose_frame_level_decoding(struct i965_driver_data *const i965, VAProfile profile, VAEntrypoint entrypoint)
 {
 	if (!i965->intel.dec_base)
 		return false;
@@ -1159,6 +1160,25 @@ static inline bool expose_frame_level_decoding(struct i965_driver_data *const i9
 
 	return profile == VAProfileH264ConstrainedBaseline
 		|| profile == VAProfileH264Main || profile == VAProfileH264High;
+}
+
+static void
+get_max_resolution(const struct i965_driver_data *i965, VAProfile profile,
+				   bool config_attribute, int *width, int *height)
+{
+	const struct hw_codec_info *codec = i965->codec_info;
+
+	if (profile == VAProfileJPEGBaseline) {
+		*width = codec->max_width_jpeg;
+		*height = codec->max_height_jpeg;
+	} else if ((profile == VAProfileMPEG2Main || profile == VAProfileMPEG2Simple) &&
+			   (config_attribute || i965->intel.device_info->gen < 9)) {
+		*width = codec->max_width_mpeg2;
+		*height = codec->max_height_mpeg2;
+	} else {
+		*width = codec->max_width;
+		*height = codec->max_height;
+	}
 }
 
 VAStatus
@@ -1408,16 +1428,17 @@ i965_GetConfigAttributes(VADriverContextP ctx,
 			break;
 
 		case VAConfigAttribMaxPictureWidth:
-			if (profile == VAProfileNone)
-				break;
-			attrib_list[i].value = get_max_width_for_codec(i965, profile, entrypoint);
-			break;
+		case VAConfigAttribMaxPictureHeight: {
+			int width, height;
 
-		case VAConfigAttribMaxPictureHeight:
 			if (profile == VAProfileNone)
 				break;
-			attrib_list[i].value = get_max_height_for_codec(i965, profile, entrypoint);
+
+			get_max_resolution(i965, profile, true, &width, &height);
+			attrib_list[i].value = attrib_list[i].type == VAConfigAttribMaxPictureWidth ?
+								   width : height;
 			break;
+		}
 
 		default:
 			/* Do nothing */
@@ -1427,35 +1448,6 @@ i965_GetConfigAttributes(VADriverContextP ctx,
 	}
 
 	return VA_STATUS_SUCCESS;
-}
-
-/* "Max resolution supported for MPEG2 is 1920x1088.  However, frame rate can go much higher than 30 FPS." (https://community.intel.com/t5/Media-Intel-Video-Processing/Queries-on-Hardware-accelerated-MPEG2-encoding-support/m-p/1088271/highlight/true) */
-int get_max_width_for_codec(struct i965_driver_data *const i965, VAProfile profile, VAEntrypoint entrypoint)
-{
-	switch (profile)
-	{
-	case VAProfileMPEG2Main:
-	case VAProfileMPEG2Simple:
-		return i965->codec_info->max_width_mpeg2;
-	case VAProfileJPEGBaseline:
-		return i965->codec_info->max_width_jpeg;
-	default:
-		return i965->codec_info->max_width;
-	}
-}
-
-int get_max_height_for_codec(struct i965_driver_data *const i965, VAProfile profile, VAEntrypoint entrypoint)
-{
-	switch (profile)
-	{
-	case VAProfileMPEG2Main:
-	case VAProfileMPEG2Simple:
-		return i965->codec_info->max_height_mpeg2;
-	case VAProfileJPEGBaseline:
-		return i965->codec_info->max_height_jpeg;
-	default:
-		return i965->codec_info->max_height;
-	}
 }
 
 static void
@@ -3013,20 +3005,13 @@ i965_destroy_context(struct object_heap *heap, struct object_base *obj)
 }
 
 static inline void
-max_resolution(struct i965_driver_data *i965,
-			   struct object_config *obj_config,
-			   int *w, /* out */
-			   int *h) /* out */
+hw_formats(VADriverContextP ctx,
+		   struct object_config *obj_config,
+		   struct i965_driver_data *i965,
+		   int* i, VASurfaceAttrib *attribs)
 {
-	if (i965->codec_info->max_resolution)
-	{
-		i965->codec_info->max_resolution(i965, obj_config, w, h);
-	}
-	else
-	{
-		*w = get_max_width_for_codec(i965, obj_config->profile, obj_config->entrypoint);
-		*h = get_max_height_for_codec(i965, obj_config->profile, obj_config->entrypoint);
-	}
+	assert(i965->codec_info->get_hw_formats);
+	i965->codec_info->get_hw_formats(ctx, obj_config, i965, i, attribs);
 }
 
 #if defined(HAVE_HYBRID_CODEC)
@@ -3074,7 +3059,7 @@ i965_CreateContext(VADriverContextP ctx,
 	if (obj_config->profile == VAProfileJPEGBaseline)
 		min_width_height = 1;
 
-	max_resolution(i965, obj_config, &max_width, &max_height);
+	get_max_resolution(i965, obj_config->profile, false, &max_width, &max_height);
 
 	if (picture_width > max_width ||
 		picture_height > max_height) {
@@ -6733,7 +6718,7 @@ i965_QuerySurfaceAttributes(VADriverContextP ctx,
 	 * This has the benefit of being tider, at the cost of some additional
 	 * code overhead.
 	 */
-	i965->codec_info->get_hw_formats(ctx, obj_config, i965, &i, attribs);
+	hw_formats(ctx, obj_config, i965, &i, attribs);
 
 	attribs[i].type = VASurfaceAttribMemoryType;
 	attribs[i].value.type = VAGenericValueTypeInteger;
@@ -6750,7 +6735,7 @@ i965_QuerySurfaceAttributes(VADriverContextP ctx,
 	attribs[i].value.value.p = NULL; /* ignore */
 	i++;
 
-	max_resolution(i965, obj_config, &max_width, &max_height);
+	get_max_resolution(i965, obj_config->profile, false, &max_width, &max_height);
 
 	attribs[i].type = VASurfaceAttribMaxWidth;
 	attribs[i].value.type = VAGenericValueTypeInteger;

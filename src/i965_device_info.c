@@ -58,6 +58,7 @@
 	(1U << PROFILE)
 
 extern struct hw_context *i965_proc_context_init(VADriverContextP, struct object_config *);
+
 extern struct hw_context *g4x_dec_hw_context_init(VADriverContextP, struct object_config *);
 
 extern void g4x_get_hw_formats(VADriverContextP ctx, struct object_config *obj_config,
@@ -199,8 +200,8 @@ static struct hw_codec_info ivb_hw_codec_info = {
 	.max_width_mpeg2 = 1920,
 	.max_height_mpeg2 = 1088,
 
-	.max_width_jpeg = 16384,
-	.max_height_jpeg = 16384,
+	.max_width_jpeg = 8192,
+	.max_height_jpeg = 8192,
 
 	.min_linear_wpitch = 64,
 	.min_linear_hpitch = 4,
@@ -253,8 +254,8 @@ static struct hw_codec_info hsw_hw_codec_info = {
 	.max_width_mpeg2 = 1920,
 	.max_height_mpeg2 = 1088,
 
-	.max_width_jpeg = 16384,
-	.max_height_jpeg = 16384,
+	.max_width_jpeg = 8192,
+	.max_height_jpeg = 8192,
 
 	.min_linear_wpitch = 64,
 	.min_linear_hpitch = 4,
@@ -313,8 +314,8 @@ static struct hw_codec_info bdw_hw_codec_info = {
 	.max_width_mpeg2 = 1920,
 	.max_height_mpeg2 = 1088,
 
-	.max_width_jpeg = 16384,
-	.max_height_jpeg = 16384,
+	.max_width_jpeg = 8192,
+	.max_height_jpeg = 8192,
 
 	.min_linear_wpitch = 64,
 	.min_linear_hpitch = 4,
@@ -369,8 +370,8 @@ static struct hw_codec_info chv_hw_codec_info = {
 	.max_width_mpeg2 = 1920,
 	.max_height_mpeg2 = 1088,
 
-	.max_width_jpeg = 16384,
-	.max_height_jpeg = 16384,
+	.max_width_jpeg = 8192,
+	.max_height_jpeg = 8192,
 
 	.min_linear_wpitch = 64,
 	.min_linear_hpitch = 4,
@@ -417,25 +418,24 @@ static void gen9_hw_codec_preinit(VADriverContextP ctx, struct hw_codec_info *co
 
 extern struct hw_context *gen9_enc_hw_context_init(VADriverContextP, struct object_config *);
 extern void gen9_post_processing_context_init(VADriverContextP, void *, struct intel_batchbuffer *);
-extern void gen9_max_resolution(struct i965_driver_data *, struct object_config *, int *, int *);
+
 static struct hw_codec_info skl_hw_codec_info = {
 	.dec_hw_context_init = gen9_dec_hw_context_init,
 	.enc_hw_context_init = gen9_enc_hw_context_init,
 	.proc_hw_context_init = gen75_proc_context_init,
 	.render_init = gen9_render_init,
 	.post_processing_context_init = gen9_post_processing_context_init,
-	.max_resolution = gen9_max_resolution,
 	.preinit_hw_codec = gen9_hw_codec_preinit,
 	.get_hw_formats = gen8_get_hw_formats,
 
-	.max_width = 4096,	/* default. See max_resolution */
-	.max_height = 4096, /* default. See max_resolution */
+	.max_width = 4096,
+	.max_height = 4096,
 
 	.max_width_mpeg2 = 1920,
 	.max_height_mpeg2 = 1088,
 
-	.max_width_jpeg = 16384,
-	.max_height_jpeg = 16384,
+	.max_width_jpeg = 8192,
+	.max_height_jpeg = 8192,
 
 	.min_linear_wpitch = 64,
 	.min_linear_hpitch = 4,
@@ -489,18 +489,17 @@ static struct hw_codec_info bxt_hw_codec_info = {
 	.proc_hw_context_init = gen75_proc_context_init,
 	.render_init = gen9_render_init,
 	.post_processing_context_init = gen9_post_processing_context_init,
-	.max_resolution = gen9_max_resolution,
 	.preinit_hw_codec = gen9_hw_codec_preinit,
 	.get_hw_formats = gen8_get_hw_formats,
 
-	.max_width = 4096,	/* default. See max_resolution */
-	.max_height = 4096, /* default. See max_resolution */
+	.max_width = 4096,
+	.max_height = 4096,
 
 	.max_width_mpeg2 = 1920,
 	.max_height_mpeg2 = 1088,
 
-	.max_width_jpeg = 16384,
-	.max_height_jpeg = 16384,
+	.max_width_jpeg = 8192,
+	.max_height_jpeg = 8192,
 
 	.min_linear_wpitch = 64,
 	.min_linear_hpitch = 4,
@@ -557,18 +556,17 @@ static struct hw_codec_info kbl_hw_codec_info = {
 	.proc_hw_context_init = gen75_proc_context_init,
 	.render_init = gen9_render_init,
 	.post_processing_context_init = gen9_post_processing_context_init,
-	.max_resolution = gen9_max_resolution,
 	.preinit_hw_codec = gen9_hw_codec_preinit,
 	.get_hw_formats = gen8_get_hw_formats,
 
-	.max_width = 4096,	/* default. See max_resolution */
-	.max_height = 4096, /* default. See max_resolution */
+	.max_width = 4096,
+	.max_height = 4096,
 
 	.max_width_mpeg2 = 1920,
 	.max_height_mpeg2 = 1088,
 
-	.max_width_jpeg = 16384,
-	.max_height_jpeg = 16384,
+	.max_width_jpeg = 8192,
+	.max_height_jpeg = 8192,
 
 	.min_linear_wpitch = 64,
 	.min_linear_hpitch = 4,
@@ -634,7 +632,6 @@ static struct hw_codec_info glk_hw_codec_info = {
 	.render_init = gen9_render_init,
 	.post_processing_context_init = gen9_post_processing_context_init,
 	.get_hw_formats = gen8_get_hw_formats,
-	.max_resolution = gen9_max_resolution,
 	.preinit_hw_codec = gen9_hw_codec_preinit,
 
 	.max_width = 4096,
@@ -643,8 +640,8 @@ static struct hw_codec_info glk_hw_codec_info = {
 	.max_width_mpeg2 = 1920,
 	.max_height_mpeg2 = 1088,
 
-	.max_width_jpeg = 16384,
-	.max_height_jpeg = 16384,
+	.max_width_jpeg = 8192,
+	.max_height_jpeg = 8192,
 
 	.min_linear_wpitch = 64,
 	.min_linear_hpitch = 4,
@@ -709,18 +706,17 @@ static struct hw_codec_info cfl_hw_codec_info = {
 	.proc_hw_context_init = gen75_proc_context_init,
 	.render_init = gen9_render_init,
 	.post_processing_context_init = gen9_post_processing_context_init,
-	.max_resolution = gen9_max_resolution,
 	.preinit_hw_codec = gen9_hw_codec_preinit,
 	.get_hw_formats = gen8_get_hw_formats,
 
-	.max_width = 4096,	/* default. See max_resolution */
-	.max_height = 4096, /* default. See max_resolution */
+	.max_width = 4096,
+	.max_height = 4096,
 
 	.max_width_mpeg2 = 1920,
 	.max_height_mpeg2 = 1088,
 
-	.max_width_jpeg = 16384,
-	.max_height_jpeg = 16384,
+	.max_width_jpeg = 8192,
+	.max_height_jpeg = 8192,
 
 	.min_linear_wpitch = 64,
 	.min_linear_hpitch = 16,
@@ -785,18 +781,17 @@ static struct hw_codec_info cnl_hw_codec_info = {
 	.proc_hw_context_init = gen75_proc_context_init,
 	.render_init = gen9_render_init,
 	.post_processing_context_init = gen9_post_processing_context_init,
-	.max_resolution = gen9_max_resolution,
 	.preinit_hw_codec = gen9_hw_codec_preinit,
 	.get_hw_formats = gen8_get_hw_formats,
 
-	.max_width = 4096,	/* default. See max_resolution */
-	.max_height = 4096, /* default. See max_resolution */
+	.max_width = 4096,
+	.max_height = 4096,
 
 	.max_width_mpeg2 = 1920,
 	.max_height_mpeg2 = 1088,
 
-	.max_width_jpeg = 16384,
-	.max_height_jpeg = 16384,
+	.max_width_jpeg = 8192,
+	.max_height_jpeg = 8192,
 
 	.min_linear_wpitch = 64,
 	.min_linear_hpitch = 16,

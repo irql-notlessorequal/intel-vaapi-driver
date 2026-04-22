@@ -459,13 +459,6 @@ struct hw_codec_info {
 	void (*preinit_hw_codec)(VADriverContextP, struct hw_codec_info *);
 	void (*get_hw_formats)(VADriverContextP, struct object_config *, struct i965_driver_data *, int *, VASurfaceAttrib *);
 
-	/**
-	 * Allows HW info to support per-codec max resolution.  If this functor is
-	 * not initialized, then @max_width and @max_height will be used as the
-	 * default maximum resolution for all codecs on this HW info.
-	 */
-	void (*max_resolution)(struct i965_driver_data *, struct object_config *, int *, int *);
-
 	int max_width_mpeg2;
 	int max_width_jpeg;
 	int max_width;
@@ -604,9 +597,6 @@ i965_check_alloc_surface_bo(VADriverContextP ctx,
 
 int
 va_enc_packed_type_to_idx(int packed_type);
-
-int get_max_width_for_codec(struct i965_driver_data *const i965, VAProfile profile, VAEntrypoint entrypoint);
-int get_max_height_for_codec(struct i965_driver_data *const i965, VAProfile profile, VAEntrypoint entrypoint);
 
 /* reserve 2 byte for internal using */
 #define CODEC_H264      0
