@@ -3087,7 +3087,6 @@ i965_CreateContext(VADriverContextP ctx,
 		return vaStatus;
 	}
 
-	*context = contextID;
 	obj_context->flags = flag;
 	obj_context->context_id = contextID;
 	obj_context->obj_config = obj_config;
@@ -3223,7 +3222,7 @@ obj_context->codec_state.encode.slice_rawdata_index = tmp_idx;
 		return VA_STATUS_ERROR_INVALID_CONFIG;
 	obj_context->codec_state.base.chroma_formats = attrib->value;
 
-	if (obj_config->wrapper_config != VA_INVALID_ID) {
+	if (vaStatus == VA_STATUS_SUCCESS && obj_config->wrapper_config != VA_INVALID_ID) {
 		/* The wrapper_pdrvctx should exist when wrapper_config is valid.
 		 * So it won't check i965->wrapper_pdrvctx again.
 		 * Fixme if it is incorrect.
@@ -3251,8 +3250,10 @@ obj_context->codec_state.encode.slice_rawdata_index = tmp_idx;
 	/* Error recovery */
 	if (VA_STATUS_SUCCESS != vaStatus) {
 		i965_destroy_context(&i965->context_heap, (struct object_base *)obj_context);
+		return vaStatus;
 	}
 
+	*context = contextID;
 	i965->current_context_id = contextID;
 
 	return vaStatus;
