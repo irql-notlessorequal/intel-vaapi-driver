@@ -1733,6 +1733,11 @@ i965_encoder_vp8_vme_init_mpu_tpu_buffer(VADriverContextP ctx,
 	i965_unmap_gpe_resource(&vp8_context->pak_mpu_tpu_updated_token_probability_buffer);
 }
 
+#define VP8_BRC_CONSTANT_DATA_SIZE \
+	(sizeof(brc_qpadjustment_distthreshold_maxframethreshold_distqpadjustment_ipb_vp8) + \
+	 sizeof(brc_iframe_cost_vp8) + sizeof(brc_pframe_cost_vp8) + \
+	 sizeof(quant_dc_vp8) + sizeof(quant_ac_vp8) + sizeof(brc_skip_mv_threshold_vp8))
+
 #define ALLOC_VP8_RESOURCE_BUFFER(buffer, bufsize, des)         \
 	do {                                                        \
 		vp8_context->buffer.type = I965_GPE_RESOURCE_BUFFER;    \

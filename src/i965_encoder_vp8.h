@@ -2264,7 +2264,6 @@ struct vp8_encoder_scoreboard_parameters {
 
 #define VP8_BRC_IMG_STATE_SIZE_PER_PASS 128
 
-#define VP8_BRC_CONSTANT_DATA_SIZE      2880
 
 struct vp8_brc_pak_statistics {
 	// DWORD 0
