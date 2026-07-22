@@ -1031,7 +1031,7 @@ i965_media_h264_dec_context_init(VADriverContextP ctx, struct i965_media_context
 
 	/**
 	 * TODO(irql):
-	 * 
+	 *
 	 * This is two on the G4X patchset.
 	 */
 	media_context->urb.size_cs_entry = 1;

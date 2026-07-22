@@ -329,7 +329,7 @@ i965_avc_bsd_slice_state(VADriverContextP ctx,
                 } else {
                     /**
 					 * FIXME: workaround for weight 128
-					 * 
+					 *
 					 * TODO(irql): There is an alternate version in the G4X patchset,
 					 * we might have to switch to it, for now leave as is.
 					 */
