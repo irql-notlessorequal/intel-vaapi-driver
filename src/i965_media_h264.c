@@ -876,6 +876,33 @@ i965_media_h264_free_private_context(void **data)
 	*data = NULL;
 }
 
+static dri_bo *
+i965_media_h264_alloc_scratch_bo(struct i965_driver_data *i965,
+								dri_bo *bo,
+								const char *name,
+								unsigned long size,
+								unsigned int alignment)
+{
+	/*
+	 * G4X decoding is single-threaded. Keep its large scratch buffers bound to
+	 * the context instead of dropping them into libdrm's reuse cache every
+	 * frame. When decode falls behind, the old behaviour can accumulate one
+	 * busy allocation per queued frame (about 16 MiB for avc_it_data at
+	 * 1080p), increasing memory and GGTT pressure.
+	 *
+	 * Reusing a busy BO deliberately lets i915's implicit synchronization
+	 * throttle the next frame rather than growing the in-flight working set.
+	 * Preserve the established allocation behaviour on later generations.
+	 */
+	if (IS_G4X(i965->intel.device_info) && bo && bo->size >= size)
+		return bo;
+
+	dri_bo_unreference(bo);
+	bo = dri_bo_alloc(i965->intel.bufmgr, name, size, alignment);
+	assert(bo);
+	return bo;
+}
+
 void
 i965_media_h264_decode_init(VADriverContextP ctx,
 							struct decode_state *decode_state,
@@ -883,6 +910,7 @@ i965_media_h264_decode_init(VADriverContextP ctx,
 {
 	struct i965_driver_data *i965 = i965_driver_data(ctx);
 	struct i965_h264_context *i965_h264_context = media_context->private_context;
+	unsigned long size;
 	dri_bo *bo;
 	VAPictureParameterBufferH264 *pic_param;
 
@@ -896,36 +924,31 @@ i965_media_h264_decode_init(VADriverContextP ctx,
 	i965_h264_context->avc_it_command_mb_info.mbs = (i965_h264_context->picture.width_in_mbs *
 													 i965_h264_context->picture.height_in_mbs);
 
-	dri_bo_unreference(i965_h264_context->avc_it_command_mb_info.bo);
-	bo = dri_bo_alloc(i965->intel.bufmgr,
-					  "avc it command mb info",
-					  i965_h264_context->avc_it_command_mb_info.mbs * MB_CMD_IN_BYTES * (1 + i965_h264_context->use_avc_hw_scoreboard) + 8,
-					  0x1000);
-	assert(bo);
-	i965_h264_context->avc_it_command_mb_info.bo = bo;
+	size = i965_h264_context->avc_it_command_mb_info.mbs *
+		   MB_CMD_IN_BYTES * (1 + i965_h264_context->use_avc_hw_scoreboard) + 8;
+	i965_h264_context->avc_it_command_mb_info.bo =
+		i965_media_h264_alloc_scratch_bo(i965,
+									 i965_h264_context->avc_it_command_mb_info.bo,
+									 "avc it command mb info", size, 0x1000);
 
-	dri_bo_unreference(i965_h264_context->avc_it_data.bo);
-	bo = dri_bo_alloc(i965->intel.bufmgr,
-					  "avc it data",
-					  i965_h264_context->avc_it_command_mb_info.mbs *
-					  0x800 *
-					  (1 + !!pic_param->pic_fields.bits.field_pic_flag),
-					  0x1000);
-	assert(bo);
-	i965_h264_context->avc_it_data.bo = bo;
+	size = i965_h264_context->avc_it_command_mb_info.mbs *
+		   0x800 * (1 + !!pic_param->pic_fields.bits.field_pic_flag);
+	i965_h264_context->avc_it_data.bo =
+		i965_media_h264_alloc_scratch_bo(i965,
+									 i965_h264_context->avc_it_data.bo,
+									 "avc it data", size, 0x1000);
 	i965_h264_context->avc_it_data.write_offset = 0;
+
 	dri_bo_unreference(media_context->indirect_object.bo);
-	media_context->indirect_object.bo = bo;
+	media_context->indirect_object.bo = i965_h264_context->avc_it_data.bo;
 	dri_bo_reference(media_context->indirect_object.bo);
 	media_context->indirect_object.offset = i965_h264_context->avc_it_data.write_offset;
 
-	dri_bo_unreference(i965_h264_context->avc_ildb_data.bo);
-	bo = dri_bo_alloc(i965->intel.bufmgr,
-					  "AVC-ILDB Data Buffer",
-					  i965_h264_context->avc_it_command_mb_info.mbs * 64 * 2,
-					  0x1000);
-	assert(bo);
-	i965_h264_context->avc_ildb_data.bo = bo;
+	size = i965_h264_context->avc_it_command_mb_info.mbs * 64 * 2;
+	i965_h264_context->avc_ildb_data.bo =
+		i965_media_h264_alloc_scratch_bo(i965,
+									 i965_h264_context->avc_ildb_data.bo,
+									 "AVC-ILDB Data Buffer", size, 0x1000);
 
 	/* bsd pipeline */
 	i965_avc_bsd_decode_init(ctx, i965_h264_context);
