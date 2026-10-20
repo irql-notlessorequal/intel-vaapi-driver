@@ -1171,3 +1171,25 @@ intel_avc_find_skipemulcnt(unsigned char *buf, int bits_length)
 	}
 	return skip_cnt;
 }
+
+/*
+ * Return the number of bytes of the packed header data that the
+ * application has provided for a header of length_in_bits bits.
+ *
+ * Returns 0 when the application asked the driver to use more data
+ * than it provided.
+ */
+unsigned int
+intel_encoder_packed_header_size(struct buffer_store *data_store,
+								 unsigned int length_in_bits)
+{
+	unsigned int header_size = length_in_bits / 8 + (length_in_bits % 8 != 0);
+	uint64_t data_size;
+
+	if (!data_store || data_store->size_element <= 0 || data_store->num_elements <= 0)
+		return 0;
+
+	data_size = (uint64_t)data_store->size_element * data_store->num_elements;
+
+	return header_size <= data_size ? header_size : 0;
+}
