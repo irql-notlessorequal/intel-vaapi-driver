@@ -31,6 +31,7 @@
 #include <unistd.h>
 #include <dlfcn.h>
 #include <drm_fourcc.h>
+#include <limits.h>
 
 #ifdef HAVE_VA_X11
 # include "i965_output_x11.h"
@@ -2039,21 +2040,39 @@ static VAStatus
 i965_surface_external_memory2(VADriverContextP ctx,
 							  struct object_surface *obj_surface,
 							  int external_memory_type,
-							  VADRMPRIMESurfaceDescriptor *memory_attribute,
-							  int index)
+							  VADRMPRIMESurfaceDescriptor *memory_attribute)
 {
 	assert(external_memory_type == I965_SURFACE_MEM_DRM_PRIME_2);
 
 	struct i965_driver_data *i965 = i965_driver_data(ctx);
 	unsigned int tiling, swizzle;
+	unsigned int i;
 
-	if (!memory_attribute ||
-		index >= memory_attribute->num_objects)
+	if (!memory_attribute)
 		return VA_STATUS_ERROR_INVALID_PARAMETER;
 
 	/* Driver does not support more than one object. */
 	ASSERT_RET(memory_attribute->num_objects == 1, VA_STATUS_ERROR_INVALID_PARAMETER);
-	ASSERT_RET(memory_attribute->num_layers, VA_STATUS_ERROR_INVALID_PARAMETER);
+	ASSERT_RET(memory_attribute->num_layers > 0 &&
+			   memory_attribute->num_layers <= ARRAY_ELEMS(memory_attribute->layers),
+			   VA_STATUS_ERROR_INVALID_PARAMETER);
+	ASSERT_RET(memory_attribute->objects[0].size > 0 &&
+			   memory_attribute->objects[0].size <= INT_MAX,
+			   VA_STATUS_ERROR_INVALID_PARAMETER);
+	ASSERT_RET(obj_surface->orig_width > 0 && obj_surface->orig_height > 0 &&
+			   obj_surface->orig_width == memory_attribute->width &&
+			   obj_surface->orig_height == memory_attribute->height,
+			   VA_STATUS_ERROR_INVALID_PARAMETER);
+
+	for (i = 0; i < memory_attribute->num_layers; i++) {
+		ASSERT_RET(memory_attribute->layers[i].num_planes == 1 &&
+				   memory_attribute->layers[i].object_index[0] == 0 &&
+				   memory_attribute->layers[i].pitch[0] > 0 &&
+				   memory_attribute->layers[i].pitch[0] <= INT_MAX &&
+				   memory_attribute->layers[i].offset[0] < memory_attribute->objects[0].size,
+				   VA_STATUS_ERROR_INVALID_PARAMETER);
+	}
+	ASSERT_RET(memory_attribute->layers[0].offset[0] == 0, VA_STATUS_ERROR_INVALID_PARAMETER);
 
 	obj_surface->size = memory_attribute->objects[0].size;
 	obj_surface->bo = drm_intel_bo_gem_create_from_prime(i965->intel.bufmgr,
@@ -2063,26 +2082,24 @@ i965_surface_external_memory2(VADriverContextP ctx,
 	if (!obj_surface->bo)
 		return VA_STATUS_ERROR_INVALID_PARAMETER;
 
-	dri_bo_get_tiling(obj_surface->bo, &tiling, &swizzle);
-
-	ASSERT_RET(obj_surface->orig_width == memory_attribute->width, VA_STATUS_ERROR_INVALID_PARAMETER);
-	ASSERT_RET(obj_surface->orig_height == memory_attribute->height, VA_STATUS_ERROR_INVALID_PARAMETER);
+	ASSERT_RET(obj_surface->bo->size >= (unsigned int)obj_surface->size &&
+			   dri_bo_get_tiling(obj_surface->bo, &tiling, &swizzle) == 0,
+			   VA_STATUS_ERROR_INVALID_PARAMETER);
 
 	obj_surface->fourcc = memory_attribute->fourcc;
 	obj_surface->width = memory_attribute->layers[0].pitch[0];
 
 	int bpp_1stplane = bpp_1stplane_by_fourcc(obj_surface->fourcc);
 	ASSERT_RET(IS_ALIGNED(obj_surface->width, 16), VA_STATUS_ERROR_INVALID_PARAMETER);
-	ASSERT_RET(obj_surface->width >= obj_surface->orig_width * bpp_1stplane, VA_STATUS_ERROR_INVALID_PARAMETER);
+	ASSERT_RET(bpp_1stplane && (uint64_t)obj_surface->orig_width * bpp_1stplane <= (unsigned int)obj_surface->width,
+			   VA_STATUS_ERROR_INVALID_PARAMETER);
 
 	if (memory_attribute->num_layers == 1)
 		obj_surface->height = memory_attribute->objects[0].size / obj_surface->width;
 	else
 		obj_surface->height = memory_attribute->layers[1].offset[0] / obj_surface->width;
 
-	if (memory_attribute->num_layers > 1) {
-		ASSERT_RET(obj_surface->height >= obj_surface->orig_height, VA_STATUS_ERROR_INVALID_PARAMETER);
-	}
+	ASSERT_RET(obj_surface->height >= obj_surface->orig_height, VA_STATUS_ERROR_INVALID_PARAMETER);
 
 	if (tiling) {
 		ASSERT_RET(IS_ALIGNED(obj_surface->width, 128), VA_STATUS_ERROR_INVALID_PARAMETER);
@@ -2289,6 +2306,25 @@ i965_surface_external_memory2(VADriverContextP ctx,
 		return VA_STATUS_ERROR_INVALID_PARAMETER;
 	}
 
+	for (i = 1; i < memory_attribute->num_layers; i++) {
+		unsigned int offset = memory_attribute->layers[i].offset[0];
+		unsigned int pitch = memory_attribute->layers[i].pitch[0];
+		unsigned int bytes_per_sample = 1;
+		uint64_t row_size, end;
+
+		if (obj_surface->fourcc == VA_FOURCC_P010)
+			bytes_per_sample = 4;
+		else if (obj_surface->fourcc == VA_FOURCC_NV12 || obj_surface->fourcc == VA_FOURCC_I010)
+			bytes_per_sample = 2;
+
+		row_size = (uint64_t)obj_surface->cb_cr_width * bytes_per_sample;
+		end = offset + (uint64_t)(obj_surface->cb_cr_height - 1) * pitch + row_size;
+		ASSERT_RET(offset >= (uint64_t)obj_surface->width * obj_surface->orig_height &&
+				   offset % obj_surface->width == 0 &&
+				   pitch >= row_size && end <= (unsigned int)obj_surface->size,
+				   VA_STATUS_ERROR_INVALID_PARAMETER);
+	}
+
 	return VA_STATUS_SUCCESS;
 }
 
@@ -2368,6 +2404,9 @@ i965_CreateSurfaces2(
 			external_buf = attrib_list[i].value.value.p;
 		}
 	}
+
+	if (memory_type == I965_SURFACE_MEM_DRM_PRIME_2)
+		ASSERT_RET(external_buf, VA_STATUS_ERROR_INVALID_PARAMETER);
 
 	/* support 420 & 422 & RGB32 format, 422 and RGB32 are only used
 	 * for post-processing (including color conversion) */
@@ -2502,8 +2541,7 @@ i965_CreateSurfaces2(
 			vaStatus = i965_surface_external_memory2(ctx,
 													 obj_surface,
 													 memory_type,
-													 (VADRMPRIMESurfaceDescriptor *)external_buf,
-													 i);
+													 ((VADRMPRIMESurfaceDescriptor *)external_buf) + i);
 			break;
 
 		default:
