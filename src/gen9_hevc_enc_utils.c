@@ -106,9 +106,9 @@ gen9_hevc_get_profile_level_max_frame(VAEncSequenceParameterBufferHEVC *seq_para
 		tmp_f = max_mbps / 172;
 
 	max_byte_per_pic = (unsigned long long)(tmp_f * bits_per_mb);
-	max_byte_per_pic_not0 =
+	max_byte_per_pic_not0 = frame_rate ?
 		(unsigned long long)((((double)max_mbps * frameRateD) /
-							  (double)frame_rate) * bits_per_mb);
+							  (double)frame_rate) * bits_per_mb) : max_byte_per_pic;
 
 	if (user_max_frame_size) {
 		profile_level_max_frame = (unsigned int)MIN(user_max_frame_size, max_byte_per_pic);

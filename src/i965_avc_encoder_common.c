@@ -110,7 +110,9 @@ i965_avc_get_profile_level_max_frame(struct avc_param * param,
 		tmpf = max_mbps / 172.0;
 
 	max_byte_per_frame0 = (uint64_t)(tmpf * bits_per_mb);
-	max_byte_per_frame1 = (uint64_t)(((double)max_mbps * 100) / param->frames_per_100s * bits_per_mb);
+	max_byte_per_frame1 = param->frames_per_100s ?
+		(uint64_t)(((double)max_mbps * 100) / param->frames_per_100s * bits_per_mb) :
+		max_byte_per_frame0;
 
 	/* TODO: check VAEncMiscParameterTypeMaxFrameSize */
 	ret = (unsigned int)MIN(max_byte_per_frame0, max_byte_per_frame1);
