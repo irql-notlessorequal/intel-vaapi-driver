@@ -515,7 +515,6 @@ i965_media_mpeg2_surface_setup(VADriverContextP ctx,
 	int w = obj_surface->width;
 	int h = obj_surface->height;
 
-	i965_check_alloc_surface_bo(ctx, obj_surface, 0, VA_FOURCC_I420, SUBSAMPLE_YUV420);
 
 	if (picture_structure == MPEG_FRAME) {
 		i965_media_mpeg2_surface_state(ctx, base_index + 0, obj_surface,
@@ -951,13 +950,32 @@ i965_media_mpeg2_free_private_context(void **data)
 	*data = NULL;
 }
 
-void
+VAStatus
 i965_media_mpeg2_decode_init(VADriverContextP ctx,
 							 struct decode_state *decode_state,
 							 struct i965_media_context *media_context)
 {
 	struct i965_driver_data *i965 = i965_driver_data(ctx);
 	dri_bo *bo;
+	VAStatus status;
+	int i;
+
+	status = i965_check_alloc_surface_bo(ctx, decode_state->render_object, 0,
+										 VA_FOURCC_I420, SUBSAMPLE_YUV420);
+	if (status != VA_STATUS_SUCCESS)
+		return status;
+
+	for (i = 0; i < 2; i++) {
+		struct object_surface *reference = decode_state->reference_objects[i];
+
+		if (!reference)
+			continue;
+
+		status = i965_check_alloc_surface_bo(ctx, reference, 0,
+											 VA_FOURCC_I420, SUBSAMPLE_YUV420);
+		if (status != VA_STATUS_SUCCESS)
+			return status;
+	}
 
 	dri_bo_unreference(media_context->indirect_object.bo);
 	media_context->indirect_object.bo = NULL;
@@ -969,6 +987,7 @@ i965_media_mpeg2_decode_init(VADriverContextP ctx,
 					  sizeof(struct i965_vld_state), 32);
 	assert(bo);
 	media_context->extended_state.bo = bo;
+	return VA_STATUS_SUCCESS;
 }
 
 void

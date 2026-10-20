@@ -5410,6 +5410,8 @@ i965_check_alloc_surface_bo(VADriverContextP ctx,
 												   &tiling_mode,
 												   &pitch,
 												   0);
+		if (!obj_surface->bo)
+			return VA_STATUS_ERROR_ALLOCATION_FAILED;
 		assert(tiling_mode == I915_TILING_Y);
 		assert(pitch == obj_surface->width);
 	} else {
@@ -5419,9 +5421,11 @@ i965_check_alloc_surface_bo(VADriverContextP ctx,
 									   0x1000);
 	}
 
+	if (!obj_surface->bo)
+		return VA_STATUS_ERROR_ALLOCATION_FAILED;
+
 	obj_surface->fourcc = fourcc;
 	obj_surface->subsampling = subsampling;
-	assert(obj_surface->bo);
 	return VA_STATUS_SUCCESS;
 }
 
