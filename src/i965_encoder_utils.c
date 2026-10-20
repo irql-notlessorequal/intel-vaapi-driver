@@ -35,7 +35,7 @@
 #include "gen6_mfc.h"
 #include "i965_encoder_utils.h"
 
-#define BITSTREAM_ALLOCATE_STEPPING     4096
+#define BITSTREAM_INITIAL_SIZE_IN_DWORD	16
 
 #define NAL_REF_IDC_NONE        0
 #define NAL_REF_IDC_LOW         1
@@ -78,6 +78,7 @@ struct __avc_bitstream {
 	unsigned int *buffer;
 	int bit_offset;
 	int max_size_in_dword;
+	bool failed;
 };
 
 typedef struct __avc_bitstream avc_bitstream;
@@ -96,9 +97,10 @@ swap32(unsigned int val)
 static void
 avc_bitstream_start(avc_bitstream *bs)
 {
-	bs->max_size_in_dword = BITSTREAM_ALLOCATE_STEPPING;
-	bs->buffer = calloc(bs->max_size_in_dword * sizeof(int), 1);
+	bs->max_size_in_dword = BITSTREAM_INITIAL_SIZE_IN_DWORD;
+	bs->buffer = calloc(bs->max_size_in_dword, sizeof(unsigned int));
 	bs->bit_offset = 0;
+	bs->failed = !bs->buffer;
 }
 
 static void
@@ -107,6 +109,13 @@ avc_bitstream_end(avc_bitstream *bs)
 	int pos = (bs->bit_offset >> 5);
 	int bit_offset = (bs->bit_offset & 0x1f);
 	int bit_left = 32 - bit_offset;
+
+	if (bs->failed) {
+		free(bs->buffer);
+		bs->buffer = NULL;
+		bs->bit_offset = 0;
+		return;
+	}
 
 	if (bit_offset) {
 		bs->buffer[pos] = swap32((bs->buffer[pos] << bit_left));
@@ -122,11 +131,24 @@ avc_bitstream_put_ui(avc_bitstream *bs, unsigned int val, int size_in_bits)
 	int bit_offset = (bs->bit_offset & 0x1f);
 	int bit_left = 32 - bit_offset;
 
-	if (!size_in_bits)
+	if (bs->failed || !size_in_bits)
 		return;
 
+	if (bit_left <= size_in_bits && pos + 1 == bs->max_size_in_dword) {
+		unsigned int *new_buffer;
+
+		new_buffer = realloc(bs->buffer, 2 * bs->max_size_in_dword * sizeof(*bs->buffer));
+		if (!new_buffer) {
+			bs->failed = true;
+			return;
+		}
+
+		bs->buffer = new_buffer;
+		bs->max_size_in_dword *= 2;
+	}
+
 	if (size_in_bits < 32)
-		val &= ((1 << size_in_bits) - 1);
+		val &= (1U << size_in_bits) - 1;
 
 	bs->bit_offset += size_in_bits;
 
@@ -140,19 +162,6 @@ avc_bitstream_put_ui(avc_bitstream *bs, unsigned int val, int size_in_bits)
 			bs->buffer[pos] = (bs->buffer[pos] << bit_left) | (val >> size_in_bits);
 		}
 		bs->buffer[pos] = swap32(bs->buffer[pos]);
-
-		if (pos + 1 == bs->max_size_in_dword) {
-			unsigned int *new_buffer;
-
-			new_buffer = realloc(bs->buffer,
-					     (bs->max_size_in_dword + BITSTREAM_ALLOCATE_STEPPING) *
-					     sizeof(unsigned int));
-			if (!new_buffer)
- 				return;
-
-			bs->buffer = new_buffer;
-			bs->max_size_in_dword += BITSTREAM_ALLOCATE_STEPPING;
-		}
 
 		bs->buffer[pos + 1] = val;
 	}
@@ -374,6 +383,10 @@ build_avc_sei_buffering_period(int cpb_removal_length,
 		avc_bitstream_put_ui(&sei_bs, 1, 1);
 	}
 	avc_bitstream_end(&sei_bs);
+	if (sei_bs.failed) {
+		*sei_buffer = NULL;
+		return 0;
+	}
 	byte_size = (sei_bs.bit_offset + 7) / 8;
 
 	avc_bitstream_start(&nal_bs);
@@ -415,6 +428,10 @@ build_avc_sei_pic_timing(unsigned int cpb_removal_length, unsigned int cpb_remov
 		avc_bitstream_put_ui(&sei_bs, 1, 1);
 	}
 	avc_bitstream_end(&sei_bs);
+	if (sei_bs.failed) {
+		*sei_buffer = NULL;
+		return 0;
+	}
 	byte_size = (sei_bs.bit_offset + 7) / 8;
 
 	avc_bitstream_start(&nal_bs);
@@ -463,6 +480,10 @@ build_avc_sei_buffer_timing(unsigned int init_cpb_removal_length,
 		avc_bitstream_put_ui(&sei_bp_bs, 1, 1);
 	}
 	avc_bitstream_end(&sei_bp_bs);
+	if (sei_bp_bs.failed) {
+		*sei_buffer = NULL;
+		return 0;
+	}
 	bp_byte_size = (sei_bp_bs.bit_offset + 7) / 8;
 
 	avc_bitstream_start(&sei_pic_bs);
@@ -472,6 +493,11 @@ build_avc_sei_buffer_timing(unsigned int init_cpb_removal_length,
 		avc_bitstream_put_ui(&sei_pic_bs, 1, 1);
 	}
 	avc_bitstream_end(&sei_pic_bs);
+	if (sei_pic_bs.failed) {
+		free(sei_bp_bs.buffer);
+		*sei_buffer = NULL;
+		return 0;
+	}
 	pic_byte_size = (sei_pic_bs.bit_offset + 7) / 8;
 
 	avc_bitstream_start(&nal_bs);
@@ -725,6 +751,10 @@ int build_hevc_sei_buffering_period(int init_cpb_removal_delay_length,
 		avc_bitstream_put_ui(&sei_bp_bs, 1, 1);
 	}
 	avc_bitstream_end(&sei_bp_bs);
+	if (sei_bp_bs.failed) {
+		*sei_buffer = NULL;
+		return 0;
+	}
 	bp_byte_size = (sei_bp_bs.bit_offset + 7) / 8;
 
 	avc_bitstream_start(&nal_bs);
@@ -775,6 +805,10 @@ int build_hevc_idr_sei_buffer_timing(unsigned int init_cpb_removal_delay_length,
 		avc_bitstream_put_ui(&sei_bp_bs, 1, 1);
 	}
 	avc_bitstream_end(&sei_bp_bs);
+	if (sei_bp_bs.failed) {
+		*sei_buffer = NULL;
+		return 0;
+	}
 	bp_byte_size = (sei_bp_bs.bit_offset + 7) / 8;
 
 	/* SEI pic timing info */
@@ -795,6 +829,11 @@ int build_hevc_idr_sei_buffer_timing(unsigned int init_cpb_removal_delay_length,
 	* Currently it is set to zero.
 	*/
 	avc_bitstream_end(&sei_pic_bs);
+	if (sei_pic_bs.failed) {
+		free(sei_bp_bs.buffer);
+		*sei_buffer = NULL;
+		return 0;
+	}
 	pic_byte_size = (sei_pic_bs.bit_offset + 7) / 8;
 
 	avc_bitstream_start(&nal_bs);
@@ -857,6 +896,10 @@ int build_hevc_sei_pic_timing(unsigned int cpb_removal_length, unsigned int cpb_
 	* Currently it is set to zero.
 	*/
 	avc_bitstream_end(&sei_pic_bs);
+	if (sei_pic_bs.failed) {
+		*sei_buffer = NULL;
+		return 0;
+	}
 	pic_byte_size = (sei_pic_bs.bit_offset + 7) / 8;
 
 	avc_bitstream_start(&nal_bs);

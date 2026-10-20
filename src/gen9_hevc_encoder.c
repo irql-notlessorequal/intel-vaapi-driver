@@ -6899,6 +6899,9 @@ gen9_hevc_pak_insert_slice_header(VADriverContextP ctx,
 													&slice_header,
 													0);
 
+		if (!slice_header)
+			return;
+
 		gen9_hevc_pak_insert_object((unsigned int *)slice_header, slice_header_bits,
 									1, 1, 0, 5,
 									batch);

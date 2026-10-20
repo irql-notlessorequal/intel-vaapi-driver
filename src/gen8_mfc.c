@@ -3689,7 +3689,7 @@ extern void binarize_vp8_frame_header(VAEncSequenceParameterBufferVP8 *seq_param
 									  struct gen6_mfc_context *mfc_context,
 									  struct intel_encoder_context *encoder_context);
 
-static void vp8_enc_frame_header_binarize(struct encode_state *encode_state,
+static VAStatus vp8_enc_frame_header_binarize(struct encode_state *encode_state,
 										  struct intel_encoder_context *encoder_context,
 										  struct gen6_mfc_context *mfc_context)
 {
@@ -3699,19 +3699,23 @@ static void vp8_enc_frame_header_binarize(struct encode_state *encode_state,
 	unsigned char *frame_header_buffer;
 
 	binarize_vp8_frame_header(seq_param, pic_param, q_matrix, mfc_context, encoder_context);
+	if (!mfc_context->vp8_state.vp8_frame_header)
+		return VA_STATUS_ERROR_ALLOCATION_FAILED;
 
 	dri_bo_map(mfc_context->vp8_state.frame_header_bo, 1);
 	frame_header_buffer = (unsigned char *)mfc_context->vp8_state.frame_header_bo->virtual;
 	assert(frame_header_buffer);
 	memcpy(frame_header_buffer, mfc_context->vp8_state.vp8_frame_header, (mfc_context->vp8_state.frame_header_bit_count + 7) / 8);
 	free(mfc_context->vp8_state.vp8_frame_header);
+	mfc_context->vp8_state.vp8_frame_header = NULL;
 	dri_bo_unmap(mfc_context->vp8_state.frame_header_bo);
+	return VA_STATUS_SUCCESS;
 }
 
 #define MAX_VP8_FRAME_HEADER_SIZE              0x2000
 #define VP8_TOKEN_STATISTICS_BUFFER_SIZE       0x2000
 
-static void gen8_mfc_vp8_init(VADriverContextP ctx,
+static VAStatus gen8_mfc_vp8_init(VADriverContextP ctx,
 							  struct encode_state *encode_state,
 							  struct intel_encoder_context *encoder_context)
 {
@@ -3877,7 +3881,7 @@ static void gen8_mfc_vp8_init(VADriverContextP ctx,
 	mfc_context->vp8_state.mpc_row_store_bo = bo;
 
 	vp8_enc_state_init(mfc_context, pic_param, q_matrix);
-	vp8_enc_frame_header_binarize(encode_state, encoder_context, mfc_context);
+	return vp8_enc_frame_header_binarize(encode_state, encoder_context, mfc_context);
 }
 
 static VAStatus
@@ -4566,7 +4570,10 @@ gen8_mfc_vp8_encode_picture(VADriverContextP ctx,
 	int current_frame_bits_size;
 	int sts;
 
-	gen8_mfc_vp8_init(ctx, encode_state, encoder_context);
+	VAStatus status = gen8_mfc_vp8_init(ctx, encode_state, encoder_context);
+
+	if (status != VA_STATUS_SUCCESS)
+		return status;
 	intel_mfc_vp8_prepare(ctx, encode_state, encoder_context);
 	/*Programing bcs pipeline*/
 	gen8_mfc_vp8_pipeline_programing(ctx, encode_state, encoder_context);

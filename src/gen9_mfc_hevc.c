@@ -1730,6 +1730,9 @@ gen9_hcpe_hevc_pipeline_slice_programing(VADriverContextP ctx,
 
 		/*
 		slice_header_length_in_bits = build_hevc_slice_header(pSequenceParameter, pPicParameter, pSliceParameter, &slice_header, slice_index);
+		if (!slice_header)
+			return;
+
 		int skip_emul_byte_cnt = intel_hevc_find_skipemulcnt((unsigned char *)slice_header, slice_header_length_in_bits);
 
 		mfc_context->insert_object(ctx, encoder_context,

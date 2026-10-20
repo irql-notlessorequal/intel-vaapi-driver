@@ -3116,6 +3116,9 @@ gen9_vdenc_mfx_avc_insert_slice_packed_data(VADriverContextP ctx,
 			slice_params->macroblock_address = saved_macroblock_address;
 		}
 
+		if (!slice_header)
+			return;
+
 		if (insert_one_zero_byte) {
 			slice_header1 += 1;
 			slice_header_length_in_bits -= 8;

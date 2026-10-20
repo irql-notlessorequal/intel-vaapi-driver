@@ -9868,6 +9868,9 @@ gen9_mfc_avc_insert_slice_packed_data(VADriverContextP ctx,
 															 pic_param,
 															 slice_params,
 															 &slice_header);
+		if (!slice_header)
+			return;
+
 		gen9_mfc_avc_insert_object(ctx,
 								   encoder_context,
 								   (unsigned int *)slice_header,
