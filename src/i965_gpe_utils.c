@@ -1461,9 +1461,8 @@ i965_dri_object_to_2d_gpe_resource(struct i965_gpe_resource *res,
 void
 i965_zero_gpe_resource(struct i965_gpe_resource *res)
 {
-	if (res->bo) {
-		dri_bo_map(res->bo, 1);
-		memset(res->bo->virtual, 0, res->size);
+	if (res->bo && dri_bo_map(res->bo, 1) == 0) {
+		memset(res->bo->virtual, 0, MIN(res->size, res->bo->size));
 		dri_bo_unmap(res->bo);
 	}
 }
