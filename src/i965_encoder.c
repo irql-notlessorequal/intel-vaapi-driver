@@ -1502,16 +1502,18 @@ intel_encoder_end_picture(VADriverContextP ctx,
 	}
 
 	assert(encoder_context->mfc_pipeline != NULL);
-	encoder_context->mfc_pipeline(ctx, profile, encode_state, encoder_context);
-	encoder_context->num_frames_in_sequence++;
-	encoder_context->brc.need_reset = 0;
+	vaStatus = encoder_context->mfc_pipeline(ctx, profile, encode_state, encoder_context);
+	if (vaStatus == VA_STATUS_SUCCESS) {
+		encoder_context->num_frames_in_sequence++;
+		encoder_context->brc.need_reset = 0;
+	}
 	/*
 	 * ROI is only available for the current frame, see the comment
 	 * for VAEncROI in va.h
 	 */
 	encoder_context->brc.num_roi = 0;
 
-	return VA_STATUS_SUCCESS;
+	return vaStatus;
 }
 
 static void
