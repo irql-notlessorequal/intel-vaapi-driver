@@ -45,6 +45,10 @@
 
 #include "RGBX_Load_16x8.inc"
 
+// Fill pattern for the alpha source register:
+// every byte is 0xff, meaning opaque for an 8-bit alpha channel.
+#define OPAQUE_ALPHA_FILL   0xffffffff
+
 #if (0)
     #define nTEMP0          34        // transformation coefficient
     #define nTEMP1          35        // one row of R (first half register is used)
@@ -195,6 +199,15 @@
     // R
     mov (8) ubDEST_RGBX(0,ROW_NUM*64+2   )<4>  REG2(r,nTEMP1, 0)<0;8,1>:ub
     mov (8) ubDEST_RGBX(0,ROW_NUM*64+2+32)<4>  REG2(r,nTEMP1, 8)<0;8,1>:ub
+    // A/X: the Gen7+ AVS save kernels write a constant alpha (grf2.alpha)
+    // into byte 3 of every pixel, but this kernel never ever did that...
+    // 
+    // We need to use a temporary register for some reason as we can't just
+    // write into the value directly for some god-forsaken reason otherwise
+    // it just doesn't seem to work at all, this was miserable to debug.
+    mov (4) REG2(r,nTEMP1, 0)<1>:ud  OPAQUE_ALPHA_FILL:ud
+    mov (8) ubDEST_RGBX(0,ROW_NUM*64+3   )<4>  REG2(r,nTEMP1, 0)<0;8,1>:ub
+    mov (8) ubDEST_RGBX(0,ROW_NUM*64+3+32)<4>  REG2(r,nTEMP1, 8)<0;8,1>:ub
 #if (!ONE_ROW_DEBUG)    
     }
 #endif
