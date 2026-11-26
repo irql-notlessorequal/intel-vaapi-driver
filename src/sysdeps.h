@@ -31,7 +31,9 @@
 
 #else
 
-#ifdef HAVE_CONFIG_H
+#if defined(HAVE_MESON_CONFIG_H)
+# include "config-meson.h"
+#elif defined(HAVE_CONFIG_H)
 # include "config.h"
 #endif
 
