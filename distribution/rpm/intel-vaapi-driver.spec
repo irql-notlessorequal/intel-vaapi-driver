@@ -68,6 +68,6 @@ appstream-util validate --nonet %{buildroot}%{_metainfodir}/%{name}.metainfo.xml
 
 %files
 %license LICENSE
-%doc AUTHORS NEWS README
+%doc AUTHORS NEWS README.md
 %{_libdir}/dri/i965_drv_video.so
 %{_metainfodir}/%{name}.metainfo.xml
