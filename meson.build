@@ -62,6 +62,50 @@ endif
 va_driver_init_func = '__vaDriverInit_@0@_@1@'.format(va_api_major_version,
                                                       va_api_minor_version)
 
+gen6_enabled = true
+gen7_enabled = true
+gen75_enabled = true
+gen8_bdw_enabled = true
+gen8_lp_enabled = true
+gen9_enabled = true
+gen10_enabled = false
+
+generation_preset = get_option('generations')
+if generation_preset == 'all'
+  gen10_enabled = true
+elif generation_preset == 'enforced'
+  gen8_bdw_enabled = false
+  gen9_enabled = false
+  gen10_enabled = false
+elif generation_preset == 'custom'
+  custom_generations = get_option('custom_generations')
+  gen6_enabled = 'gen6' in custom_generations
+  gen7_enabled = 'gen7' in custom_generations
+  gen75_enabled = 'gen75' in custom_generations
+  gen8_bdw_enabled = 'gen8-bdw' in custom_generations
+  gen8_lp_enabled = 'gen8-lp' in custom_generations
+  gen9_enabled = 'gen9' in custom_generations
+  gen10_enabled = 'gen10' in custom_generations
+elif generation_preset != 'default'
+  error('Invalid generations preset: @0@'.format(generation_preset))
+endif
+
+if gen7_enabled and not gen6_enabled
+  error('Gen7 support requires Gen6 support')
+endif
+if gen75_enabled and not gen7_enabled
+  error('Gen7.5 support requires Gen7 support')
+endif
+if (gen8_bdw_enabled or gen8_lp_enabled) and not gen75_enabled
+  error('Gen8 support requires Gen7.5 support')
+endif
+if gen9_enabled and not (gen8_bdw_enabled or gen8_lp_enabled)
+  error('Gen9 support requires Gen8 support')
+endif
+if gen10_enabled and not gen9_enabled
+  error('Gen10 support requires Gen9 support')
+endif
+
 WITH_X11 = false
 if get_option('with_x11') != 'no'
   libva_x11_dep = dependency(
