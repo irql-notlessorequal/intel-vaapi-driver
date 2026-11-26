@@ -67,7 +67,7 @@ gtest_includes = [
 test_driverdir = join_paths(meson.build_root(), 'src')
 test_cppflags = [
   '-DTEST_VA_DRIVERS_PATH="' + test_driverdir + '"',
-  '-DHAVE_CONFIG_H'
+  '-DHAVE_MESON_CONFIG_H'
 ]
 if thread_dep.found()
   test_cppflags += [ '-DPTHREADS' ]
