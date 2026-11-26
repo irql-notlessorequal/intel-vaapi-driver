@@ -232,21 +232,6 @@ AS_IF([test "$enable_gen9_support" = "yes"],
 AS_IF([test "$enable_gen10_support" = "yes"],
     [AC_DEFINE([ENABLE_GEN10_SUPPORT], [1], [Defined to 1 if Gen10 support is enabled])])
 
-GEN_SUPPORT_CPPFLAGS=
-AS_IF([test "$enable_gen6_support" = "yes"],
-    [GEN_SUPPORT_CPPFLAGS="$GEN_SUPPORT_CPPFLAGS -DENABLE_GEN6_SUPPORT"])
-AS_IF([test "$enable_gen7_support" = "yes"],
-    [GEN_SUPPORT_CPPFLAGS="$GEN_SUPPORT_CPPFLAGS -DENABLE_GEN7_SUPPORT"])
-AS_IF([test "$enable_gen75_support" = "yes"],
-    [GEN_SUPPORT_CPPFLAGS="$GEN_SUPPORT_CPPFLAGS -DENABLE_GEN75_SUPPORT"])
-AS_IF([test "$enable_gen8_support" = "yes"],
-    [GEN_SUPPORT_CPPFLAGS="$GEN_SUPPORT_CPPFLAGS -DENABLE_GEN8_SUPPORT"])
-AS_IF([test "$enable_gen9_support" = "yes"],
-    [GEN_SUPPORT_CPPFLAGS="$GEN_SUPPORT_CPPFLAGS -DENABLE_GEN9_SUPPORT"])
-AS_IF([test "$enable_gen10_support" = "yes"],
-    [GEN_SUPPORT_CPPFLAGS="$GEN_SUPPORT_CPPFLAGS -DENABLE_GEN10_SUPPORT"])
-AC_SUBST([GEN_SUPPORT_CPPFLAGS])
-
 AM_CONDITIONAL(ENABLE_TESTS, test "$enable_tests" = "yes")
 AM_CONDITIONAL(USE_GEN6_SUPPORT, test "$enable_gen6_support" = "yes")
 AM_CONDITIONAL(USE_GEN7_SUPPORT, test "$enable_gen7_support" = "yes")
