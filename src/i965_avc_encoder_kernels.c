@@ -13,8 +13,10 @@
  *  See the License for the specific language governing permissions and
  *  limitations under the License.
  */
+#include "sysdeps.h"
 #include "i965_avc_encoder_kernels.h"
 
+#if defined(ENABLE_GEN9_SUPPORT)
 const unsigned int skl_avc_encoder_kernels[] = {
 	0x0000001b, 0x00000088, 0x000010c8, 0x00008948, 0x00012588, 0x000135c8, 0x0001ae48, 0x00024a88,
 	0x00025ac8, 0x00029a08, 0x0002f488, 0x00030648, 0x00038a88, 0x00042788, 0x000437c8, 0x000454c8,
@@ -29570,6 +29572,9 @@ const unsigned int kbl_avc_encoder_kernels[AVC_ENC_KBL_SZ] = {
 };
 
 /* gen8 */
+#endif
+
+#if defined(ENABLE_GEN8_BDW_SUPPORT) || defined(ENABLE_GEN8_LP_SUPPORT)
 const unsigned int bdw_avc_encoder_kernels[AVC_ENC_BDW_SZ] = {
 	0x00000018, 0x00000088, 0x00001448, 0x00008948, 0x000122c8, 0x00013688, 0x0001ab88, 0x00024508,
 	0x000258c8, 0x000299c8, 0x0002f688, 0x00030bc8, 0x00039608, 0x00043008, 0x00044188, 0x00046148,
@@ -41626,6 +41631,8 @@ const unsigned int bdw_avc_encoder_kernels[AVC_ENC_BDW_SZ] = {
 	0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
 	0x00000000, 0x00000000, 0x00000000, 0x00000000
 };
+
+#endif
 
 #if defined(ENABLE_GEN10_SUPPORT)
 const unsigned int cnl_avc_encoder_kernels[AVC_ENC_CNL_SZ] = {

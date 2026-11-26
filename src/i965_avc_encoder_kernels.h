@@ -30,6 +30,7 @@
 #ifndef _I965_AVC_ENCODER_KERNELS_H
 #define _I965_AVC_ENCODER_KERNELS_H
 
+#if defined(ENABLE_GEN9_SUPPORT)
 #define AVC_ENC_SKL_SZ 96346
 extern const unsigned int skl_avc_encoder_kernels[AVC_ENC_SKL_SZ];
 
@@ -38,9 +39,12 @@ extern const unsigned int skl_avc_fei_encoder_kernels[AVC_ENC_FEI_SKL_SZ];
 
 #define AVC_ENC_KBL_SZ 101994
 extern const unsigned int kbl_avc_encoder_kernels[AVC_ENC_KBL_SZ];
+#endif
 
+#if defined(ENABLE_GEN8_BDW_SUPPORT) || defined(ENABLE_GEN8_LP_SUPPORT)
 #define AVC_ENC_BDW_SZ 96428
 extern const unsigned int bdw_avc_encoder_kernels[AVC_ENC_BDW_SZ];
+#endif
 
 #if defined(ENABLE_GEN10_SUPPORT)
 #define AVC_ENC_CNL_SZ 101330

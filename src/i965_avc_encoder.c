@@ -1776,7 +1776,9 @@ gen9_avc_send_surface_scaling(VADriverContextP ctx,
 							  void *param)
 {
 	struct scaling_param *surface_param = (struct scaling_param *)param;
+#if defined(ENABLE_GEN8_BDW_SUPPORT) || defined(ENABLE_GEN8_LP_SUPPORT)
 	struct i965_driver_data *i965 = i965_driver_data(ctx);
+#endif
 	unsigned int surface_format;
 	unsigned int res_size;
 
@@ -11151,6 +11153,13 @@ gen9_avc_vme_context_init(VADriverContextP ctx, struct intel_encoder_context *en
 	vme_context->generic_enc_state = generic_state;
 	vme_context->private_enc_state = avc_state;
 
+#if defined(ENABLE_GEN8_BDW_SUPPORT) || defined(ENABLE_GEN8_LP_SUPPORT)
+	if (IS_GEN8(i965->intel.device_info)) {
+		generic_ctx->enc_kernel_ptr = (void *)bdw_avc_encoder_kernels;
+		generic_ctx->enc_kernel_size = sizeof(bdw_avc_encoder_kernels);
+	} else
+#endif
+#if defined(ENABLE_GEN9_SUPPORT)
 	if (IS_SKL(i965->intel.device_info) ||
 		IS_BXT(i965->intel.device_info)) {
 		if (!encoder_context->fei_enabled && !encoder_context->preenc_enabled) {
@@ -11162,19 +11171,19 @@ gen9_avc_vme_context_init(VADriverContextP ctx, struct intel_encoder_context *en
 			generic_ctx->enc_kernel_ptr = (void *)skl_avc_fei_encoder_kernels;
 			generic_ctx->enc_kernel_size = sizeof(skl_avc_fei_encoder_kernels);
 		}
-	} else if (IS_GEN8(i965->intel.device_info)) {
-		generic_ctx->enc_kernel_ptr = (void *)bdw_avc_encoder_kernels;
-		generic_ctx->enc_kernel_size = sizeof(bdw_avc_encoder_kernels);
 	} else if (IS_KBL(i965->intel.device_info) ||
 			   IS_GLK(i965->intel.device_info)) {
 		generic_ctx->enc_kernel_ptr = (void *)kbl_avc_encoder_kernels;
 		generic_ctx->enc_kernel_size = sizeof(kbl_avc_encoder_kernels);
+	} else
+#endif
 #if defined(ENABLE_GEN10_SUPPORT)
-	} else if (IS_GEN10(i965->intel.device_info)) {
+	if (IS_GEN10(i965->intel.device_info)) {
 		generic_ctx->enc_kernel_ptr = (void *)cnl_avc_encoder_kernels;
 		generic_ctx->enc_kernel_size = sizeof(cnl_avc_encoder_kernels);
+	} else
 #endif
-	} else {
+	{
 		goto allocate_structure_failed;
 	}
 
