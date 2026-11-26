@@ -10,3 +10,11 @@ option('with_wayland_drm',
 option('enable_hybrid_codec', type : 'boolean', value : false,
     description: 'Enables support for loading the separate hybrid codec driver.')
 option('enable_tests', type : 'boolean', value : false)
+option('generations', type : 'combo',
+    choices : ['default', 'all', 'enforced', 'custom'],
+    value : 'default',
+    description : 'Hardware generation preset to use at compile-time')
+option('custom_generations', type : 'array',
+    choices : ['gen6', 'gen7', 'gen75', 'gen8-bdw', 'gen8-lp', 'gen9', 'gen10'],
+    value : ['gen6', 'gen7', 'gen75', 'gen8-bdw', 'gen8-lp', 'gen9'],
+    description : 'Generations to build when generations=custom')
