@@ -105,6 +105,7 @@ i965_avc_bsd_img_state(VADriverContextP ctx,
     int qm_present_flag;
     int img_struct;
     int mbaff_frame_flag;
+    int direct_8x8_inference_flag;
     unsigned int avc_it_command_header;
     unsigned int width_in_mbs, height_in_mbs;
     VAPictureParameterBufferH264 *pic_param;
@@ -139,6 +140,17 @@ i965_avc_bsd_img_state(VADriverContextP ctx,
 
     mbaff_frame_flag = (pic_param->seq_fields.bits.mb_adaptive_frame_field_flag &&
                         !pic_param->pic_fields.bits.field_pic_flag);
+    direct_8x8_inference_flag = pic_param->seq_fields.bits.direct_8x8_inference_flag;
+
+    /* G45 BSD hangs intermittently in AVC_BSD_OBJECT when temporal direct
+     * (direct_spatial_mv_pred_flag == 0) is combined with direct_8x8_inference_flag == 1.
+     * Clear direct_8x8_inference_flag on progressive non-8x8-transform G4X pictures so
+     * reference pictures write and B-pictures read the same DMV buffer layout. */
+    if (IS_G4X(i965_driver_data(ctx)->intel.device_info) &&
+        !pic_param->pic_fields.bits.field_pic_flag &&
+        !mbaff_frame_flag &&
+        !pic_param->pic_fields.bits.transform_8x8_mode_flag)
+        direct_8x8_inference_flag = 0;
 
     width_in_mbs = ((pic_param->picture_width_in_mbs_minus1 + 1) & 0xff);
     height_in_mbs = ((pic_param->picture_height_in_mbs_minus1 + 1) & 0xff); /* frame height */
@@ -179,7 +191,7 @@ i965_avc_bsd_img_state(VADriverContextP ctx,
                   (pic_param->pic_fields.bits.entropy_coding_mode_flag << 7) |
                   ((!pic_param->pic_fields.bits.reference_pic_flag) << 6) |
                   (pic_param->pic_fields.bits.constrained_intra_pred_flag << 5) |
-                  (pic_param->seq_fields.bits.direct_8x8_inference_flag << 4) |
+                  (direct_8x8_inference_flag << 4) |
                   (pic_param->pic_fields.bits.transform_8x8_mode_flag << 3) |
                   (pic_param->seq_fields.bits.frame_mbs_only_flag << 2) |
                   (mbaff_frame_flag << 1) |
