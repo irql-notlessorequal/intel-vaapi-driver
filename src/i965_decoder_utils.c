@@ -640,6 +640,8 @@ intel_update_codec_frame_store_index(
 	for (i = 0, n = 0; i < num_elements; i++) {
 		if (!(used_refs & (1 << i))) {
 			GenFrameStore * const fs = &frame_store[i];
+
+			fs->surface_id = VA_INVALID_ID;
 			fs->obj_surface = NULL;
 			free_refs[n++] = fs;
 		}

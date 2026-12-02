@@ -309,14 +309,21 @@ intel_batchbuffer_emit_mi_flush(struct intel_batchbuffer *batch)
 			}
 		}
 	} else {
+		/* G45 only needs the one-DWord MI_FLUSH completion barrier.  The
+		 * instruction-cache invalidate bit is not valid for its media
+		 * pipelines and can leave both BSD and render requests hung. */
+		const unsigned int flush = MI_FLUSH |
+			(IS_G4X(intel->device_info) ? 0 :
+			 MI_FLUSH_STATE_INSTRUCTION_CACHE_INVALIDATE);
+
 		if (ring_flag == I915_EXEC_RENDER) {
 			BEGIN_BATCH(batch, 1);
-			OUT_BATCH(batch, MI_FLUSH | MI_FLUSH_STATE_INSTRUCTION_CACHE_INVALIDATE);
+			OUT_BATCH(batch, flush);
 			ADVANCE_BATCH(batch);
 		} else {
 			assert(ring_flag == I915_EXEC_BSD);
 			BEGIN_BCS_BATCH(batch, 1);
-			OUT_BCS_BATCH(batch, MI_FLUSH | MI_FLUSH_STATE_INSTRUCTION_CACHE_INVALIDATE);
+			OUT_BCS_BATCH(batch, flush);
 			ADVANCE_BCS_BATCH(batch);
 		}
 	}

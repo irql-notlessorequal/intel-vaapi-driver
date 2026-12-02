@@ -105,6 +105,7 @@ i965_avc_bsd_img_state(VADriverContextP ctx,
     int qm_present_flag;
     int img_struct;
     int mbaff_frame_flag;
+    int direct_8x8_inference_flag;
     unsigned int avc_it_command_header;
     unsigned int width_in_mbs, height_in_mbs;
     VAPictureParameterBufferH264 *pic_param;
@@ -139,6 +140,17 @@ i965_avc_bsd_img_state(VADriverContextP ctx,
 
     mbaff_frame_flag = (pic_param->seq_fields.bits.mb_adaptive_frame_field_flag &&
                         !pic_param->pic_fields.bits.field_pic_flag);
+    direct_8x8_inference_flag = pic_param->seq_fields.bits.direct_8x8_inference_flag;
+
+    /* G45 BSD hangs intermittently in AVC_BSD_OBJECT when temporal direct
+     * (direct_spatial_mv_pred_flag == 0) is combined with direct_8x8_inference_flag == 1.
+     * Clear direct_8x8_inference_flag on progressive non-8x8-transform G4X pictures so
+     * reference pictures write and B-pictures read the same DMV buffer layout. */
+    if (IS_G4X(i965_driver_data(ctx)->intel.device_info) &&
+        !pic_param->pic_fields.bits.field_pic_flag &&
+        !mbaff_frame_flag &&
+        !pic_param->pic_fields.bits.transform_8x8_mode_flag)
+        direct_8x8_inference_flag = 0;
 
     width_in_mbs = ((pic_param->picture_width_in_mbs_minus1 + 1) & 0xff);
     height_in_mbs = ((pic_param->picture_height_in_mbs_minus1 + 1) & 0xff); /* frame height */
@@ -179,7 +191,7 @@ i965_avc_bsd_img_state(VADriverContextP ctx,
                   (pic_param->pic_fields.bits.entropy_coding_mode_flag << 7) |
                   ((!pic_param->pic_fields.bits.reference_pic_flag) << 6) |
                   (pic_param->pic_fields.bits.constrained_intra_pred_flag << 5) |
-                  (pic_param->seq_fields.bits.direct_8x8_inference_flag << 4) |
+                  (direct_8x8_inference_flag << 4) |
                   (pic_param->pic_fields.bits.transform_8x8_mode_flag << 3) |
                   (pic_param->seq_fields.bits.frame_mbs_only_flag << 2) |
                   (mbaff_frame_flag << 1) |
@@ -305,9 +317,6 @@ i965_avc_bsd_slice_state(VADriverContextP ctx,
     i965_h264_context->weight128_chroma_l0 = 0;
     i965_h264_context->weight128_chroma_l1 = 0;
 
-    i965_h264_context->weight128_offset0_flag = 0;
-    i965_h264_context->weight128_offset0 = 0;
-
     if (present_flag & PRESENT_WEIGHT_OFFSET_L0) {
         for (j = 0; j < 32; j++) {
             weightoffsets[j * 6 + 0] = slice_param->luma_offset_l0[j];
@@ -327,16 +336,14 @@ i965_avc_bsd_slice_state(VADriverContextP ctx,
                         slice_param->chroma_weight_l0[j][1] == 128)
                         i965_h264_context->weight128_chroma_l0 |= (1 << j);
                 } else {
-                    /**
-					 * FIXME: workaround for weight 128
-					 * 
-					 * TODO(irql): There is an alternate version in the G4X patchset,
-					 * we might have to switch to it, for now leave as is.
-					 */
-                    if (slice_param->luma_weight_l0[j] == 128 ||
-                        slice_param->chroma_weight_l0[j][0] == 128 ||
-                        slice_param->chroma_weight_l0[j][1] == 128)
-                        i965_h264_context->weight128_offset0_flag = 1;
+                    if (slice_param->luma_weight_l0[j] == 128)
+                        weightoffsets[j * 6 + 1] = i965_h264_context->weight128_offset0;
+
+                    if (slice_param->chroma_weight_l0[j][0] == 128)
+                        weightoffsets[j * 6 + 3] = i965_h264_context->weight128_offset0;
+
+                    if (slice_param->chroma_weight_l0[j][1] == 128)
+                        weightoffsets[j * 6 + 5] = i965_h264_context->weight128_offset0;
                 }
             }
         }
@@ -362,14 +369,14 @@ i965_avc_bsd_slice_state(VADriverContextP ctx,
                         slice_param->chroma_weight_l1[j][1] == 128)
                         i965_h264_context->weight128_chroma_l1 |= (1 << j);
                 } else {
-					/**
-					 * TODO(irql): There is an alternate version in the G4X patchset,
-					 * we might have to switch to it, for now leave as is.
-					 */
-                    if (slice_param->luma_weight_l0[j] == 128 ||
-                        slice_param->chroma_weight_l0[j][0] == 128 ||
-                        slice_param->chroma_weight_l0[j][1] == 128)
-                        i965_h264_context->weight128_offset0_flag = 1;
+                    if (slice_param->luma_weight_l1[j] == 128)
+                        weightoffsets[j * 6 + 1] = i965_h264_context->weight128_offset0;
+
+                    if (slice_param->chroma_weight_l1[j][0] == 128)
+                        weightoffsets[j * 6 + 3] = i965_h264_context->weight128_offset0;
+
+                    if (slice_param->chroma_weight_l1[j][1] == 128)
+                        weightoffsets[j * 6 + 5] = i965_h264_context->weight128_offset0;
                 }
             }
         }
@@ -922,6 +929,7 @@ i965_avc_bsd_pipeline(VADriverContextP ctx, struct decode_state *decode_state, v
 {
     struct i965_h264_context *i965_h264_context = (struct i965_h264_context *)h264_context;
     struct intel_batchbuffer *batch = i965_h264_context->batch;
+
     VAPictureParameterBufferH264 *pic_param;
     VASliceParameterBufferH264 *slice_param;
     int i, j, prev_slice_type = SLICE_TYPE_I;
@@ -929,7 +937,8 @@ i965_avc_bsd_pipeline(VADriverContextP ctx, struct decode_state *decode_state, v
     assert(decode_state->pic_param && decode_state->pic_param->buffer);
     pic_param = (VAPictureParameterBufferH264 *)decode_state->pic_param->buffer;
     intel_update_avc_frame_store_index(ctx, decode_state, pic_param,
-                                       i965_h264_context->fsid_list, &i965_h264_context->fs_ctx);
+                                       i965_h264_context->fsid_list,
+                                       &i965_h264_context->fs_ctx);
 
 #if defined(I965_H264_ENABLE_CTG)
 	i965_weight128_workaround(ctx, decode_state, h264_context);
@@ -955,7 +964,6 @@ i965_avc_bsd_pipeline(VADriverContextP ctx, struct decode_state *decode_state, v
                 break;
             }
 
-			prev_slice_type = slice_param->slice_type;
             slice_param++;
         }
     }
@@ -987,6 +995,7 @@ i965_avc_bsd_pipeline(VADriverContextP ctx, struct decode_state *decode_state, v
             i965_avc_bsd_slice_state(ctx, pic_param, slice_param, i965_h264_context);
             i965_avc_bsd_buf_base_state(ctx, decode_state, pic_param, slice_param, i965_h264_context);
             i965_avc_bsd_object(ctx, decode_state, pic_param, slice_param, j, i965_h264_context);
+            prev_slice_type = slice_param->slice_type;
             slice_param++;
         }
     }

@@ -152,16 +152,6 @@ struct intra_kernel_header intra_kernel_header_gen4 = {
 	(intra_Pred_4x4_Y_IP - ADD_ERROR_SB0_IP)
 };
 
-#if defined(I965_H264_ENABLE_CTG)
-/* software scoreboad kernel entry */
-static unsigned long avc_sw_scoreboard_kernel_offset[] = {
-#define GEN4_SCOREBOARD_IP 2484
-#define GEN4_SCOREBOARD_MBAFF_IP 2568
-	GEN4_SCOREBOARD_IP * INST_UNIT_GEN4,
-	GEN4_SCOREBOARD_MBAFF_IP * INST_UNIT_GEN4
-};
-#endif
-
 static const uint32_t h264_avc_combined_gen4[][4] = {
 #include "shaders/h264/mc/avc_mc.g4b"
 };
@@ -489,38 +479,6 @@ i965_media_h264_interface_descriptor_remap_table(VADriverContextP ctx, struct i9
 		desc++;
 	}
 
-#if defined(I965_H264_ENABLE_CTG)
-	if (!i965_h264_context->use_avc_hw_scoreboard)
-	{
-        /* Index [0-15] goes through the Interface Descriptor Remap Table
-         * so don't use it for software scoreboard kernel
-         */
-        for (; i < 16; i++)
-		{
-            desc++;
-        }
-
-        for (; i < 18; i++)
-		{
-            int kernel_offset = avc_sw_scoreboard_kernel_offset[i - 16];
-            memset(desc, 0, sizeof(*desc));
-            desc->desc0.grf_reg_blocks = 15;
-            desc->desc0.kernel_start_pointer = (i965_h264_context->avc_kernels[H264_AVC_COMBINED].bo->offset + kernel_offset) >> 6; /* reloc */
-            desc->desc1.const_urb_entry_read_offset = 0;
-            desc->desc1.const_urb_entry_read_len = 0;
-            desc->desc3.binding_table_entry_count = 0;
-            desc->desc3.binding_table_pointer = 0;
-
-            dri_bo_emit_reloc(bo,
-                              I915_GEM_DOMAIN_INSTRUCTION, 0,
-                              desc->desc0.grf_reg_blocks + kernel_offset,
-                              i * sizeof(*desc) + offsetof(struct i965_interface_descriptor, desc0),
-                              i965_h264_context->avc_kernels[H264_AVC_COMBINED].bo);
-            desc++;
-        }
-	}
-#endif
-
 	dri_bo_unmap(bo);
 }
 
@@ -543,10 +501,6 @@ i965_media_h264_vfe_state(VADriverContextP ctx, struct i965_media_context *media
 	vfe_state->vfe1.children_present = 0;
 	vfe_state->vfe2.interface_descriptor_base =
 		media_context->idrt.bo->offset >> 4; /* reloc */
-
-#if defined(I965_H264_ENABLE_CTG)
-	vfe_state->vfe1.debug_counter_control = 2;  /* for software scoreboard kernel */
-#endif
 
 	dri_bo_emit_reloc(bo,
 					  I915_GEM_DOMAIN_INSTRUCTION, 0,
@@ -694,54 +648,27 @@ i965_media_h264_upload_constants(VADriverContextP ctx,
 {
 	struct i965_h264_context *i965_h264_context;
 	unsigned char *constant_buffer;
-	VASliceParameterBufferH264 *slice_param;
 
 	assert(media_context->private_context);
 	i965_h264_context = (struct i965_h264_context *)media_context->private_context;
-
-	assert(decode_state->slice_params[0] && decode_state->slice_params[0]->buffer);
-	slice_param = (VASliceParameterBufferH264 *)decode_state->slice_params[0]->buffer;
 
 	dri_bo_map(media_context->curbe.bo, 1);
 	assert(media_context->curbe.bo->virtual);
 	constant_buffer = media_context->curbe.bo->virtual;
 
-#if 0
-/**
- * TODO(irql): I have no idea if the G4X variant is better of the one left here.
- */
-	if (unlikely(i965_h264_context->is_g4x_context))
-	{
-		/* constant (64 bytes) for Intra kernel */
-		memcpy(constant_buffer, intra_kernel_header, sizeof(*intra_kernel_header));
+	/* The G4X kernels expect intra constants at offset 0. */
+	memcpy(constant_buffer, intra_kernel_header, sizeof(*intra_kernel_header));
 
+	/* Software weighted prediction constants start at the second CURBE entry. */
+	if (!i965_h264_context->use_hw_w128) {
 		struct inter_kernel_header inter_header;
+
 		inter_header.weight_offset = i965_h264_context->weight128_offset0;
 		inter_header.weight_offset_flag = !i965_h264_context->weight128_offset0_flag;
 		inter_header.pad0 = 0;
 
 		constant_buffer += 64;
 		memcpy(constant_buffer, &inter_header, sizeof(inter_header));
-	}
-#endif
-
-	/* HW solution for W=128 */
-	if (i965_h264_context->use_hw_w128) {
-		memcpy(constant_buffer, intra_kernel_header, sizeof(*intra_kernel_header));
-	} else {
-		if (slice_param->slice_type == SLICE_TYPE_I ||
-			slice_param->slice_type == SLICE_TYPE_SI) {
-			memcpy(constant_buffer, intra_kernel_header, sizeof(*intra_kernel_header));
-		} else {
-			/* FIXME: Need to upload CURBE data to inter kernel interface
-			 * to support weighted prediction work-around
-			 */
-			*(short *)constant_buffer = i965_h264_context->weight128_offset0;
-			constant_buffer += 2;
-			*(char *)constant_buffer = i965_h264_context->weight128_offset0_flag;
-			constant_buffer++;
-			*constant_buffer = 0;
-		}
 	}
 
 	dri_bo_unmap(media_context->curbe.bo);
@@ -770,40 +697,51 @@ i965_media_h264_states_setup(VADriverContextP ctx,
 	i965_media_h264_upload_constants(ctx, decode_state, media_context);
 }
 
-#if defined(I965_H264_ENABLE_CTG)
 static void
-i965_avc_sw_scoreboard_objects(VADriverContextP ctx, struct i965_h264_context *i965_h264_context)
+i965_media_h264_insert_wavefront_flushes(struct i965_h264_context *i965_h264_context,
+										 unsigned int *commands)
 {
-	struct intel_batchbuffer *batch = i965_h264_context->batch;
-	int width_in_mb_minus_1 = i965_h264_context->picture.width_in_mbs - 1;
-	int height_in_mb_minus_1 = i965_h264_context->avc_it_command_mb_info.mbs / (width_in_mb_minus_1 + 1) / (1 + !!i965_h264_context->picture.mbaff_frame_flag) - 1;
-	int total_mb = i965_h264_context->avc_it_command_mb_info.mbs;
-	int kernel_index = i965_h264_context->picture.mbaff_frame_flag ? 17 : 16;
+	/* AVC_BSD emits MEDIA_OBJECT_EX commands in increasing x + 2*y order.
+	 * Macroblocks on one such wavefront are independent; the G45 PRM requires
+	 * MI_FLUSH to finish earlier media objects before dispatching the next
+	 * dependency wavefront. */
+	const unsigned int macroblocks = i965_h264_context->avc_it_command_mb_info.mbs;
+	const unsigned int command_dwords = MB_CMD_IN_DWS;
+	unsigned int *expanded;
+	unsigned int output = 0;
+	unsigned int i;
 
-	BEGIN_BATCH(batch, 16);
-	OUT_BATCH(batch, CMD_MEDIA_OBJECT_PRT | (16 - 2));
-	OUT_BATCH(batch, 0);
-	OUT_BATCH(batch,
-			  ((kernel_index << 24) | /* Interface Descriptor Offset. */
-			   (1 << 23)));			  /* PRT_Fence Needed */
-	OUT_BATCH(batch, 0);
-	OUT_BATCH(batch,
-			  ((height_in_mb_minus_1 << 16) |
-			   (width_in_mb_minus_1)));
-	OUT_BATCH(batch, total_mb);
-	OUT_BATCH(batch, 0);
-	OUT_BATCH(batch, 0);
-	OUT_BATCH(batch, 0);
-	OUT_BATCH(batch, 0);
-	OUT_BATCH(batch, 0);
-	OUT_BATCH(batch, 0);
-	OUT_BATCH(batch, 0);
-	OUT_BATCH(batch, 0);
-	OUT_BATCH(batch, 0);
-	OUT_BATCH(batch, 0);
-	ADVANCE_BATCH(batch);
+	expanded = malloc((macroblocks * (command_dwords + 2) + 2) * sizeof(*expanded));
+	assert(expanded);
+
+	for (i = 0; i < macroblocks; i++) {
+		const unsigned int *command = commands + i * command_dwords;
+		/* MEDIA_OBJECT_EX dword 5 stores Y:X in its low two bytes. */
+		const unsigned int coordinate = command[5];
+		const unsigned int wavefront = (coordinate & 0xff) +
+									 2 * ((coordinate >> 8) & 0xff);
+
+		memcpy(expanded + output, command, MB_CMD_IN_BYTES);
+		output += command_dwords;
+
+		if (i + 1 == macroblocks) {
+			expanded[output++] = MI_FLUSH;
+		} else {
+			const unsigned int next_coordinate = commands[(i + 1) * command_dwords + 5];
+			const unsigned int next_wavefront = (next_coordinate & 0xff) +
+										 2 * ((next_coordinate >> 8) & 0xff);
+
+			if (next_wavefront != wavefront)
+				expanded[output++] = MI_FLUSH;
+		}
+	}
+
+	if ((output & 1) == 0)
+		expanded[output++] = 0;
+	expanded[output++] = MI_BATCH_BUFFER_END;
+	memcpy(commands, expanded, output * sizeof(*expanded));
+	free(expanded);
 }
-#endif
 
 static void
 i965_media_h264_objects(VADriverContextP ctx,
@@ -817,24 +755,21 @@ i965_media_h264_objects(VADriverContextP ctx,
 	assert(media_context->private_context);
 	i965_h264_context = (struct i965_h264_context *)media_context->private_context;
 
-#if defined(I965_H264_ENABLE_CTG)
-	if (!i965_h264_context->use_avc_hw_scoreboard)
-	{
-		i965_avc_sw_scoreboard_objects(ctx, i965_h264_context);
-	}
-#endif
-
 	dri_bo_map(i965_h264_context->avc_it_command_mb_info.bo, True);
 	assert(i965_h264_context->avc_it_command_mb_info.bo->virtual);
 	object_command = i965_h264_context->avc_it_command_mb_info.bo->virtual;
-	memset(object_command, 0, i965_h264_context->avc_it_command_mb_info.mbs * i965_h264_context->use_avc_hw_scoreboard * MB_CMD_IN_BYTES);
-	object_command += i965_h264_context->avc_it_command_mb_info.mbs * (1 + i965_h264_context->use_avc_hw_scoreboard) * MB_CMD_IN_DWS;
-	*object_command++ = 0;
-	*object_command = MI_BATCH_BUFFER_END;
+	if (IS_G4X(i965_driver_data(ctx)->intel.device_info)) {
+		i965_media_h264_insert_wavefront_flushes(i965_h264_context, object_command);
+	} else {
+		memset(object_command, 0, i965_h264_context->avc_it_command_mb_info.mbs * i965_h264_context->use_avc_hw_scoreboard * MB_CMD_IN_BYTES);
+		object_command += i965_h264_context->avc_it_command_mb_info.mbs * (1 + i965_h264_context->use_avc_hw_scoreboard) * MB_CMD_IN_DWS;
+		*object_command++ = 0;
+		*object_command = MI_BATCH_BUFFER_END;
+	}
 	dri_bo_unmap(i965_h264_context->avc_it_command_mb_info.bo);
 
 	BEGIN_BATCH(batch, 2);
-	OUT_BATCH(batch, MI_BATCH_BUFFER_START | (2 << 6) /* | (1 << 8) */);
+	OUT_BATCH(batch, MI_BATCH_BUFFER_START | (2 << 6) | (1 << 8));
 	OUT_RELOC(batch, i965_h264_context->avc_it_command_mb_info.bo,
 			  I915_GEM_DOMAIN_COMMAND, 0,
 			  0);
@@ -876,6 +811,33 @@ i965_media_h264_free_private_context(void **data)
 	*data = NULL;
 }
 
+static dri_bo *
+i965_media_h264_alloc_scratch_bo(struct i965_driver_data *i965,
+								dri_bo *bo,
+								const char *name,
+								unsigned long size,
+								unsigned int alignment)
+{
+	/*
+	 * G4X decoding is single-threaded. Keep its large scratch buffers bound to
+	 * the context instead of dropping them into libdrm's reuse cache every
+	 * frame. When decode falls behind, the old behaviour can accumulate one
+	 * busy allocation per queued frame (about 16 MiB for avc_it_data at
+	 * 1080p), increasing memory and GGTT pressure.
+	 *
+	 * Reusing a busy BO deliberately lets i915's implicit synchronization
+	 * throttle the next frame rather than growing the in-flight working set.
+	 * Preserve the established allocation behaviour on later generations.
+	 */
+	if (IS_G4X(i965->intel.device_info) && bo && bo->size >= size)
+		return bo;
+
+	dri_bo_unreference(bo);
+	bo = dri_bo_alloc(i965->intel.bufmgr, name, size, alignment);
+	assert(bo);
+	return bo;
+}
+
 void
 i965_media_h264_decode_init(VADriverContextP ctx,
 							struct decode_state *decode_state,
@@ -883,6 +845,7 @@ i965_media_h264_decode_init(VADriverContextP ctx,
 {
 	struct i965_driver_data *i965 = i965_driver_data(ctx);
 	struct i965_h264_context *i965_h264_context = media_context->private_context;
+	unsigned long size;
 	dri_bo *bo;
 	VAPictureParameterBufferH264 *pic_param;
 
@@ -896,36 +859,35 @@ i965_media_h264_decode_init(VADriverContextP ctx,
 	i965_h264_context->avc_it_command_mb_info.mbs = (i965_h264_context->picture.width_in_mbs *
 													 i965_h264_context->picture.height_in_mbs);
 
-	dri_bo_unreference(i965_h264_context->avc_it_command_mb_info.bo);
-	bo = dri_bo_alloc(i965->intel.bufmgr,
-					  "avc it command mb info",
-					  i965_h264_context->avc_it_command_mb_info.mbs * MB_CMD_IN_BYTES * (1 + i965_h264_context->use_avc_hw_scoreboard) + 8,
-					  0x1000);
-	assert(bo);
-	i965_h264_context->avc_it_command_mb_info.bo = bo;
+	if (IS_G4X(i965->intel.device_info))
+		size = i965_h264_context->avc_it_command_mb_info.mbs *
+			   (MB_CMD_IN_BYTES + 2 * sizeof(unsigned int)) + 8;
+	else
+		size = i965_h264_context->avc_it_command_mb_info.mbs *
+			   MB_CMD_IN_BYTES * (1 + i965_h264_context->use_avc_hw_scoreboard) + 8;
+	i965_h264_context->avc_it_command_mb_info.bo =
+		i965_media_h264_alloc_scratch_bo(i965,
+									 i965_h264_context->avc_it_command_mb_info.bo,
+									 "avc it command mb info", size, 0x1000);
 
-	dri_bo_unreference(i965_h264_context->avc_it_data.bo);
-	bo = dri_bo_alloc(i965->intel.bufmgr,
-					  "avc it data",
-					  i965_h264_context->avc_it_command_mb_info.mbs *
-					  0x800 *
-					  (1 + !!pic_param->pic_fields.bits.field_pic_flag),
-					  0x1000);
-	assert(bo);
-	i965_h264_context->avc_it_data.bo = bo;
+	size = i965_h264_context->avc_it_command_mb_info.mbs *
+		   0x800 * (1 + !!pic_param->pic_fields.bits.field_pic_flag);
+	i965_h264_context->avc_it_data.bo =
+		i965_media_h264_alloc_scratch_bo(i965,
+									 i965_h264_context->avc_it_data.bo,
+									 "avc it data", size, 0x1000);
 	i965_h264_context->avc_it_data.write_offset = 0;
+
 	dri_bo_unreference(media_context->indirect_object.bo);
-	media_context->indirect_object.bo = bo;
+	media_context->indirect_object.bo = i965_h264_context->avc_it_data.bo;
 	dri_bo_reference(media_context->indirect_object.bo);
 	media_context->indirect_object.offset = i965_h264_context->avc_it_data.write_offset;
 
-	dri_bo_unreference(i965_h264_context->avc_ildb_data.bo);
-	bo = dri_bo_alloc(i965->intel.bufmgr,
-					  "AVC-ILDB Data Buffer",
-					  i965_h264_context->avc_it_command_mb_info.mbs * 64 * 2,
-					  0x1000);
-	assert(bo);
-	i965_h264_context->avc_ildb_data.bo = bo;
+	size = i965_h264_context->avc_it_command_mb_info.mbs * 64 * 2;
+	i965_h264_context->avc_ildb_data.bo =
+		i965_media_h264_alloc_scratch_bo(i965,
+									 i965_h264_context->avc_ildb_data.bo,
+									 "AVC-ILDB Data Buffer", size, 0x1000);
 
 	/* bsd pipeline */
 	i965_avc_bsd_decode_init(ctx, i965_h264_context);
@@ -999,6 +961,7 @@ i965_media_h264_dec_context_init(VADriverContextP ctx, struct i965_media_context
 	if (IS_IRONLAKE(i965->intel.device_info)) {
 		media_context->urb.num_vfe_entries = 63;
 	} else {
+		/* Flushes between dependency wavefronts make each wavefront parallel-safe. */
 		media_context->urb.num_vfe_entries = 23;
 	}
 
@@ -1006,12 +969,7 @@ i965_media_h264_dec_context_init(VADriverContextP ctx, struct i965_media_context
 
 	media_context->urb.num_cs_entries = 1;
 
-	/**
-	 * TODO(irql):
-	 * 
-	 * This is two on the G4X patchset.
-	 */
-	media_context->urb.size_cs_entry = 1;
+	media_context->urb.size_cs_entry = IS_G4X(i965->intel.device_info) ? 1 : 2;
 
 	media_context->urb.vfe_start = 0;
 	media_context->urb.cs_start = media_context->urb.vfe_start +

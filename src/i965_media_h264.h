@@ -47,7 +47,7 @@ struct i965_h264_context {
 
 	int enable_avc_ildb;
 	/**
-	 * 0 = G4X (which requires a shader-based scoreboard)
+	 * 0 = G4X
 	 * 1 = Ironlake
 	 */
 	unsigned int use_avc_hw_scoreboard;
