@@ -3119,15 +3119,22 @@ i965_CreateContext(VADriverContextP ctx,
 		}
 	}
 
-	/* Validate flag */
-	/* Validate picture dimensions */
+	if (!context || num_render_targets < 0 || (num_render_targets && !render_targets))
+		return VA_STATUS_ERROR_INVALID_PARAMETER;
+
+	attrib = i965_lookup_config_attribute(obj_config, VAConfigAttribRTFormat);
+	if (!attrib)
+		return VA_STATUS_ERROR_INVALID_CONFIG;
+
+	for (i = 0; i < num_render_targets; i++) {
+		if (!SURFACE(render_targets[i]))
+			return VA_STATUS_ERROR_INVALID_SURFACE;
+	}
+
 	contextID = NEW_CONTEXT_ID();
 	obj_context = CONTEXT(contextID);
-
-	if (NULL == obj_context) {
-		vaStatus = VA_STATUS_ERROR_ALLOCATION_FAILED;
-		return vaStatus;
-	}
+	if (!obj_context)
+		return VA_STATUS_ERROR_ALLOCATION_FAILED;
 
 	obj_context->flags = flag;
 	obj_context->context_id = contextID;
@@ -3135,34 +3142,27 @@ i965_CreateContext(VADriverContextP ctx,
 	obj_context->picture_width = picture_width;
 	obj_context->picture_height = picture_height;
 	obj_context->num_render_targets = num_render_targets;
-	obj_context->render_targets =
-		(VASurfaceID *)calloc(num_render_targets, sizeof(VASurfaceID));
+	obj_context->render_targets = NULL;
 	obj_context->hw_context = NULL;
 	obj_context->wrapper_context = VA_INVALID_ID;
+	obj_context->codec_type = CODEC_DEC;
+	memset(&obj_context->codec_state, 0, sizeof(obj_context->codec_state));
 
-	if (!obj_context->render_targets) {
-		i965_destroy_context(&i965->context_heap, (struct object_base *)obj_context);
-		return VA_STATUS_ERROR_ALLOCATION_FAILED;
-	}
-
-	for (i = 0; i < num_render_targets; i++) {
-		if (NULL == SURFACE(render_targets[i])) {
-			vaStatus = VA_STATUS_ERROR_INVALID_SURFACE;
-			break;
+	if (num_render_targets) {
+		obj_context->render_targets = calloc(num_render_targets, sizeof(*render_targets));
+		if (!obj_context->render_targets) {
+			object_heap_free(&i965->context_heap, (struct object_base *)obj_context);
+			return VA_STATUS_ERROR_ALLOCATION_FAILED;
 		}
-
-		obj_context->render_targets[i] = render_targets[i];
+		memcpy(obj_context->render_targets, render_targets, num_render_targets * sizeof(*render_targets));
 	}
 
 #if defined(HAVE_HYBRID_CODEC)
-	if (VA_STATUS_SUCCESS == vaStatus && !needs_vp8_hybrid_workaround(i965, obj_config))
-#else
-	if (VA_STATUS_SUCCESS == vaStatus)
+	if (!needs_vp8_hybrid_workaround(i965, obj_config))
 #endif
 	{
 		if (VAEntrypointVideoProc == obj_config->entrypoint) {
 			obj_context->codec_type = CODEC_PROC;
-			memset(&obj_context->codec_state.proc, 0, sizeof(obj_context->codec_state.proc));
 			obj_context->codec_state.proc.current_render_target = VA_INVALID_ID;
 			assert(i965->codec_info->proc_hw_context_init);
 			obj_context->hw_context = i965->codec_info->proc_hw_context_init(ctx, obj_config);
@@ -3172,7 +3172,6 @@ i965_CreateContext(VADriverContextP ctx,
 				   (VAEntrypointFEI == obj_config->entrypoint)) {
 			VAConfigAttrib *packed_attrib;
 			obj_context->codec_type = CODEC_ENC;
-			memset(&obj_context->codec_state.encode, 0, sizeof(obj_context->codec_state.encode));
 			obj_context->codec_state.encode.current_render_target = VA_INVALID_ID;
 			obj_context->codec_state.encode.max_packed_header_params_ext = NUM_SLICES;
 
@@ -3210,7 +3209,7 @@ i965_CreateContext(VADriverContextP ctx,
 				return VA_STATUS_ERROR_ALLOCATION_FAILED;
 			}
 
-obj_context->codec_state.encode.slice_rawdata_index = tmp_idx;
+			obj_context->codec_state.encode.slice_rawdata_index = tmp_idx;
 			obj_context->codec_state.encode.slice_rawdata_count = tmp_cnt;
 			obj_context->codec_state.encode.slice_header_index = tmp_hdr;
 
@@ -3241,13 +3240,11 @@ obj_context->codec_state.encode.slice_rawdata_index = tmp_idx;
 		} else if (VAEntrypointStats == obj_config->entrypoint) {
 			/* PreEnc sharing the ENC structures */
 			obj_context->codec_type = CODEC_PREENC;
-			memset(&obj_context->codec_state.encode, 0, sizeof(obj_context->codec_state.encode));
 			obj_context->codec_state.encode.current_render_target = VA_INVALID_ID;
 			assert(i965->codec_info->enc_hw_context_init);
 			obj_context->hw_context = i965->codec_info->enc_hw_context_init(ctx, obj_config);
 		} else {
 			obj_context->codec_type = CODEC_DEC;
-			memset(&obj_context->codec_state.decode, 0, sizeof(obj_context->codec_state.decode));
 			obj_context->codec_state.decode.current_render_target = -1;
 			obj_context->codec_state.decode.max_slice_params = NUM_SLICES;
 			obj_context->codec_state.decode.max_slice_datas = NUM_SLICES;
@@ -3256,15 +3253,15 @@ obj_context->codec_state.encode.slice_rawdata_index = tmp_idx;
 			obj_context->codec_state.decode.slice_datas = calloc(obj_context->codec_state.decode.max_slice_datas,
 																 sizeof(*obj_context->codec_state.decode.slice_datas));
 
+			if (!obj_context->codec_state.decode.slice_params ||
+				!obj_context->codec_state.decode.slice_datas) {
+				i965_destroy_context(&i965->context_heap, (struct object_base *)obj_context);
+				return VA_STATUS_ERROR_ALLOCATION_FAILED;
+			}
+
 			assert(i965->codec_info->dec_hw_context_init);
 			obj_context->hw_context = i965->codec_info->dec_hw_context_init(ctx, obj_config);
 		}
-	}
-
-	attrib = i965_lookup_config_attribute(obj_config, VAConfigAttribRTFormat);
-	if (!attrib) {
-		i965_destroy_context(&i965->context_heap, (struct object_base *)obj_context);
-		return VA_STATUS_ERROR_INVALID_CONFIG;
 	}
 
 	obj_context->codec_state.base.chroma_formats = attrib->value;
