@@ -46,10 +46,14 @@ fi
 echo "Building rpm for version $version..."
 
 if "$remote"; then
-  packaging_ref="refs/tags/$version"
-  # shortcut: master fixes old packaging; pin a compatible ref if master diverges.
-  if { echo "$version"; echo '2.4.5'; } | sort --version-sort --check=quiet; then
-    packaging_ref='refs/heads/master'
+  legacy_version='2.4.5'
+  if [[ $version == "$legacy_version" ]]; then
+    packaging_ref='3fa81b7976147a81ea80f8aa280c279718c1b6ff'
+  elif printf '%s\n' "$version" "$legacy_version" | sort --version-sort --check=quiet; then
+    printf 'Checkout-free builds are unavailable for %s.\n' "$version" >&2
+    exit 1
+  else
+    packaging_ref="refs/tags/$version"
   fi
   echo "Packaging ref: $packaging_ref"
   for file in intel-vaapi-driver.spec intel-vaapi-driver.metainfo.xml intel-vaapi-driver.metainfo-chipsets.sh; do
