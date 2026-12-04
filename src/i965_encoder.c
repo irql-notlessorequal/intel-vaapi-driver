@@ -1558,10 +1558,14 @@ intel_encoder_end_picture(VADriverContextP ctx,
 		vaStatus = encoder_context->vme_pipeline(ctx, profile, encode_state, encoder_context);
 		if (vaStatus != VA_STATUS_SUCCESS)
 			return vaStatus;
+		if (intel_batchbuffer_submission_failed())
+			return VA_STATUS_ERROR_OPERATION_FAILED;
 	}
 
 	assert(encoder_context->mfc_pipeline != NULL);
 	vaStatus = encoder_context->mfc_pipeline(ctx, profile, encode_state, encoder_context);
+	if (vaStatus == VA_STATUS_SUCCESS && intel_batchbuffer_submission_failed())
+		vaStatus = VA_STATUS_ERROR_OPERATION_FAILED;
 	if (vaStatus == VA_STATUS_SUCCESS) {
 		encoder_context->num_frames_in_sequence++;
 		encoder_context->brc.need_reset = 0;

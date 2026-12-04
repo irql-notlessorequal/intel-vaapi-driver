@@ -4708,8 +4708,14 @@ i965_EndPicture(VADriverContextP ctx, VAContextID context)
 		}
 	}
 
-	ASSERT_RET(obj_context->hw_context->run, VA_STATUS_ERROR_OPERATION_FAILED);
-	return obj_context->hw_context->run(ctx, obj_config->profile, &obj_context->codec_state, obj_context->hw_context);
+	ASSERT_RET(obj_context->hw_context && obj_context->hw_context->run,
+			   VA_STATUS_ERROR_OPERATION_FAILED);
+	int error;
+	int *previous = intel_batchbuffer_begin_submission(&error);
+
+	VAStatus status = obj_context->hw_context->run(ctx, obj_config->profile,
+										    &obj_context->codec_state, obj_context->hw_context);
+	return intel_batchbuffer_end_submission(previous, status);
 }
 
 VAStatus
@@ -6033,10 +6039,15 @@ i965_GetImage(VADriverContextP ctx,
 	rect.width = width;
 	rect.height = height;
 
-	if (HAS_ACCELERATED_GETIMAGE(i965))
+	if (HAS_ACCELERATED_GETIMAGE(i965)) {
+		int error;
+		int *previous = intel_batchbuffer_begin_submission(&error);
+
 		va_status = i965_hw_getimage(ctx, obj_surface, obj_image, &rect);
-	else
-		va_status = i965_sw_getimage(ctx, obj_surface, obj_image, &rect);
+		return intel_batchbuffer_end_submission(previous, va_status);
+	}
+
+	va_status = i965_sw_getimage(ctx, obj_surface, obj_image, &rect);
 
 	return va_status;
 }
@@ -6374,11 +6385,15 @@ i965_PutImage(VADriverContextP ctx,
 	dst_rect.width  = dest_width;
 	dst_rect.height = dest_height;
 
-	if (use_hw_put_image(i965, obj_surface, obj_image))
-		va_status = i965_hw_putimage(ctx, obj_surface, obj_image,
-									 &src_rect, &dst_rect);
-	else
-		va_status = i965_sw_putimage(ctx, obj_surface, obj_image,
+	if (use_hw_put_image(i965, obj_surface, obj_image)) {
+		int error;
+		int *previous = intel_batchbuffer_begin_submission(&error);
+
+		va_status = i965_hw_putimage(ctx, obj_surface, obj_image, &src_rect, &dst_rect);
+		return intel_batchbuffer_end_submission(previous, va_status);
+	}
+
+	va_status = i965_sw_putimage(ctx, obj_surface, obj_image,
 									 &src_rect, &dst_rect);
 
 	return va_status;
@@ -6414,8 +6429,12 @@ i965_PutSurface(VADriverContextP ctx,
 		dst_rect.width  = destw;
 		dst_rect.height = desth;
 
-		return i965_put_surface_x11(ctx, surface, draw, &src_rect, &dst_rect,
-									cliprects, number_cliprects, flags);
+		int error;
+		int *previous = intel_batchbuffer_begin_submission(&error);
+		VAStatus status = i965_put_surface_x11(ctx, surface, draw, &src_rect, &dst_rect,
+											   cliprects, number_cliprects, flags);
+
+		return intel_batchbuffer_end_submission(previous, status);
 	}
 #endif
 	return VA_STATUS_ERROR_UNIMPLEMENTED;

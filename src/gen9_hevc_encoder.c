@@ -7282,6 +7282,8 @@ gen9_hevc_pak_pipeline(VADriverContextP ctx,
 	intel_batchbuffer_end_atomic(batch);
 
 	intel_batchbuffer_flush(batch);
+	if (intel_batchbuffer_submission_failed())
+		return VA_STATUS_ERROR_OPERATION_FAILED;
 
 	priv_state->frame_number++;
 

@@ -45,6 +45,9 @@ void intel_batchbuffer_emit_reloc64(struct intel_batchbuffer *batch, dri_bo *bo,
 void intel_batchbuffer_require_space(struct intel_batchbuffer *batch, unsigned int size);
 void intel_batchbuffer_data(struct intel_batchbuffer *batch, void *data, unsigned int size);
 void intel_batchbuffer_emit_mi_flush(struct intel_batchbuffer *batch);
+int *intel_batchbuffer_begin_submission(int *error);
+VAStatus intel_batchbuffer_end_submission(int *previous, VAStatus status);
+bool intel_batchbuffer_submission_failed(void);
 void intel_batchbuffer_flush(struct intel_batchbuffer *batch);
 void intel_batchbuffer_discard(struct intel_batchbuffer *batch);
 void intel_batchbuffer_begin_batch(struct intel_batchbuffer *batch, int total);

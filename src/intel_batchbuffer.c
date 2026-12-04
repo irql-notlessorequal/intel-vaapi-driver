@@ -126,14 +126,55 @@ void intel_batchbuffer_free(struct intel_batchbuffer *batch)
 	free(batch);
 }
 
+/* A VA call can flush several batches, including batches owned by helpers. */
+static __thread int *submission_error;
+
+int *
+intel_batchbuffer_begin_submission(int *error)
+{
+	int *previous = submission_error;
+
+	*error = previous ? *previous : 0;
+	submission_error = error;
+	return previous;
+}
+
+VAStatus
+intel_batchbuffer_end_submission(int *previous, VAStatus status)
+{
+	int error = *submission_error;
+
+	submission_error = previous;
+	if (!error)
+		return status;
+
+	if (previous && !*previous)
+		*previous = error;
+
+	return status == VA_STATUS_SUCCESS ? VA_STATUS_ERROR_OPERATION_FAILED : status;
+}
+
+bool
+intel_batchbuffer_submission_failed(void)
+{
+	return submission_error && *submission_error;
+}
+
 void
 intel_batchbuffer_flush(struct intel_batchbuffer *batch)
 {
 	unsigned int used = batch->ptr - batch->map;
 
-	if (used == 0) {
+	if (intel_batchbuffer_submission_failed()) {
+		int atomic = batch->atomic;
+
+		intel_batchbuffer_discard(batch);
+		batch->atomic = atomic;
 		return;
 	}
+
+	if (used == 0)
+		return;
 
 	if ((used & 4) == 0) {
 		*(unsigned int*)batch->ptr = 0;
@@ -144,7 +185,9 @@ intel_batchbuffer_flush(struct intel_batchbuffer *batch)
 	batch->ptr += 4;
 	dri_bo_unmap(batch->buffer);
 	used = batch->ptr - batch->map;
-	batch->run(batch->buffer, used, 0, 0, 0, batch->flag);
+	int error = batch->run(batch->buffer, used, 0, 0, 0, batch->flag);
+	if (submission_error && error)
+		*submission_error = error;
 	intel_batchbuffer_reset(batch, batch->size);
 }
 

@@ -3843,6 +3843,8 @@ gen9_vdenc_avc_encode_picture(VADriverContextP ctx,
 
 		intel_batchbuffer_end_atomic(batch);
 		intel_batchbuffer_flush(batch);
+		if (intel_batchbuffer_submission_failed())
+			return VA_STATUS_ERROR_OPERATION_FAILED;
 
 		vdenc_context->brc_initted = 1;
 		vdenc_context->brc_need_reset = 0;

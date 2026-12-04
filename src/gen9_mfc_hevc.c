@@ -2089,6 +2089,8 @@ gen9_hcpe_hevc_encode_picture(VADriverContextP ctx,
 		if (encode_state->slice_header_failed)
 			return VA_STATUS_ERROR_ALLOCATION_FAILED;
 		gen9_hcpe_run(ctx, encode_state, encoder_context);
+		if (intel_batchbuffer_submission_failed())
+			return VA_STATUS_ERROR_OPERATION_FAILED;
 		if (rate_control_mode == VA_RC_CBR /*|| rate_control_mode == VA_RC_VBR*/) {
 			gen9_hcpe_stop(ctx, encode_state, encoder_context, &current_frame_bits_size);
 			sts = intel_hcpe_brc_postpack(encode_state, hcpe_context, current_frame_bits_size);

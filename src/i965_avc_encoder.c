@@ -11040,6 +11040,8 @@ gen9_avc_encode_picture(VADriverContextP ctx,
 
 	intel_batchbuffer_end_atomic(batch);
 	intel_batchbuffer_flush(batch);
+	if (intel_batchbuffer_submission_failed())
+		return VA_STATUS_ERROR_OPERATION_FAILED;
 
 	generic_state->seq_frame_number++;
 	generic_state->total_frame_number++;

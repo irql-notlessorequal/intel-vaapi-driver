@@ -5784,6 +5784,8 @@ gen10_hevc_pak_pipeline(VADriverContextP ctx,
 
 	intel_batchbuffer_end_atomic(batch);
 	intel_batchbuffer_flush(batch);
+	if (intel_batchbuffer_submission_failed())
+		return VA_STATUS_ERROR_OPERATION_FAILED;
 
 	if (hevc_state->sao_2nd_needed) {
 		if (i965->intel.has_bsd2)
@@ -5807,6 +5809,8 @@ gen10_hevc_pak_pipeline(VADriverContextP ctx,
 		gen10_hevc_read_mfc_status(ctx, encoder_context);
 		intel_batchbuffer_end_atomic(batch);
 		intel_batchbuffer_flush(batch);
+		if (intel_batchbuffer_submission_failed())
+			return VA_STATUS_ERROR_OPERATION_FAILED;
 	}
 
 	hevc_state->curr_pak_stat_index ^= 1;

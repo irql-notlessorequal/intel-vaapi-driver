@@ -24,7 +24,12 @@
 
 #include "i965_test_fixture.h"
 
+#include <cerrno>
 #include <string>
+
+extern "C" {
+#include "intel_batchbuffer.h"
+}
 
 class DriverTest : public I965TestFixture { };
 
@@ -63,4 +68,56 @@ TEST_F(DriverTest, Initialize)
     ASSERT_PTR(i965);
 
     EXPECT_STREQ(ctx->str_vendor, i965->va_vendor);
+}
+
+TEST_F(DriverTest, EndPictureReportsSubmissionFailure)
+{
+    struct i965_driver_data *i965(*this);
+    ASSERT_PTR(i965);
+    if (!HAS_VPP(i965))
+        return;
+
+    VAConfigID config = createConfig(VAProfileNone, VAEntrypointVideoProc);
+    ASSERT_ID(config);
+    VAContextID context = createContext(config, 128, 128);
+    ASSERT_ID(context);
+
+    struct object_context *obj_context = CONTEXT(context);
+    ASSERT_PTR(obj_context);
+    struct hw_context *hw = obj_context->hw_context;
+    ASSERT_PTR(hw);
+    struct intel_batchbuffer *batch = i965->batch;
+    ASSERT_PTR(batch);
+
+    static unsigned submissions;
+    submissions = 0;
+    auto original_run = hw->run;
+    auto original_submit = batch->run;
+    hw->run = [](VADriverContextP ctx, VAProfile, union codec_state *, struct hw_context *) {
+        struct intel_batchbuffer *active = i965_driver_data(ctx)->batch;
+        for (int i = 0; i < 2; i++) {
+            intel_batchbuffer_emit_dword(active, 0);
+            intel_batchbuffer_flush(active);
+        }
+        return (VAStatus)VA_STATUS_SUCCESS;
+    };
+
+    batch->run = [](drm_intel_bo *, int, drm_clip_rect_t *, int, int, unsigned int) {
+        submissions++;
+        return -EIO;
+    };
+    EXPECT_STATUS_EQ(VA_STATUS_ERROR_OPERATION_FAILED, i965_EndPicture(*this, context));
+    EXPECT_EQ(1u, submissions);
+
+    batch->run = [](drm_intel_bo *, int, drm_clip_rect_t *, int, int, unsigned int) {
+        submissions++;
+        return 0;
+    };
+    EXPECT_STATUS(i965_EndPicture(*this, context));
+    EXPECT_EQ(3u, submissions);
+
+    batch->run = original_submit;
+    hw->run = original_run;
+    destroyContext(context);
+    destroyConfig(config);
 }
