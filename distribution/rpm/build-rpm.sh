@@ -15,13 +15,19 @@ fi
 
 output=$PWD
 remote=false
+staging=''
 if [[ -n ${BASH_SOURCE[0]:-} ]]; then
   src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 else
   remote=true
   workspace_root=$(cd -- "${TMPDIR:-/tmp}" && pwd -P)
   src=$(mktemp -d -- "$workspace_root/intel-vaapi-driver.XXXXXXXXXX")
-  trap 'rm -rf -- "$src"' EXIT
+  trap '
+    if [[ -n $staging ]]; then
+      rm -rf -- "$staging"
+    fi
+    rm -rf -- "$src"
+  ' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   echo "Build working directory: $src"
@@ -79,14 +85,22 @@ if (( ${#packages[@]} == 0 )); then
   echo 'rpmbuild produced no matching RPM.' >&2
   exit 1
 fi
+if "$remote"; then
+  staging=$(mktemp -d -- "$output/.intel-vaapi-driver-rpms.XXXXXXXXXX")
+fi
 for package in "${packages[@]}"; do
   if "$remote"; then
-    destination="$output/${package##*/}"
-    if [[ -e $destination || -L $destination ]]; then
-      destination=$(mktemp -- "${destination%.rpm}-$(date +%s)-XXXXXX.rpm")
-      cp -- "$package" "$destination"
-    else
-      cp --update=none-fail -- "$package" "$destination"
+    filename=${package##*/}
+    staged_rpm="$staging/$filename"
+    cp -- "$package" "$staged_rpm"
+    destination="$output/$filename"
+    if ! ln -T -- "$staged_rpm" "$destination" 2>/dev/null; then
+      if [[ ! -e $destination && ! -L $destination ]]; then
+        printf 'Could not publish RPM at %s\n' "$destination" >&2
+        exit 1
+      fi
+      destination="$output/${filename%.rpm}-${staging##*.}.rpm"
+      ln -T -- "$staged_rpm" "$destination"
     fi
     package=$destination
   fi
