@@ -1368,6 +1368,64 @@ intel_decoder_check_vp9_parameter(VADriverContextP ctx,
 	return VA_STATUS_SUCCESS;
 }
 
+static VAStatus
+intel_decoder_prepare_jpeg_surface(VADriverContextP ctx, struct decode_state *decode)
+{
+	const VAPictureParameterBufferJPEGBaseline *pic;
+	unsigned int fourcc, subsampling;
+	unsigned int h, v;
+	unsigned int i;
+
+	if (!decode->pic_param || !decode->pic_param->buffer ||
+		decode->pic_param->size_element < (int)sizeof(*pic) ||
+		decode->pic_param->num_elements < 1)
+		return VA_STATUS_ERROR_INVALID_PARAMETER;
+
+	pic = (const VAPictureParameterBufferJPEGBaseline *)decode->pic_param->buffer;
+	if (pic->num_components == 1)
+		return i965_check_alloc_surface_bo(ctx, decode->render_object, 1,
+										   VA_FOURCC_Y800, SUBSAMPLE_YUV400);
+	if (pic->num_components != 3)
+		return VA_STATUS_ERROR_INVALID_PARAMETER;
+
+	for (i = 0; i < 3; i++) {
+		if (!pic->components[i].h_sampling_factor || !pic->components[i].v_sampling_factor)
+			return VA_STATUS_ERROR_INVALID_PARAMETER;
+	}
+
+	h = pic->components[1].h_sampling_factor;
+	v = pic->components[1].v_sampling_factor;
+	if (h != pic->components[2].h_sampling_factor ||
+		v != pic->components[2].v_sampling_factor)
+		return VA_STATUS_ERROR_INVALID_PARAMETER;
+
+	if (pic->components[0].h_sampling_factor % h || pic->components[0].v_sampling_factor % v)
+		return VA_STATUS_ERROR_INVALID_PARAMETER;
+	h = pic->components[0].h_sampling_factor / h;
+	v = pic->components[0].v_sampling_factor / v;
+
+	if (h == 2 && v == 2) {
+		fourcc = VA_FOURCC_IMC3;
+		subsampling = SUBSAMPLE_YUV420;
+	} else if (h == 2 && v == 1) {
+		fourcc = VA_FOURCC_422H;
+		subsampling = SUBSAMPLE_YUV422H;
+	} else if (h == 1 && v == 2) {
+		fourcc = VA_FOURCC_422V;
+		subsampling = SUBSAMPLE_YUV422V;
+	} else if (h == 1 && v == 1) {
+		fourcc = VA_FOURCC_444P;
+		subsampling = SUBSAMPLE_YUV444;
+	} else if (h == 4 && v == 1) {
+		fourcc = VA_FOURCC_411P;
+		subsampling = SUBSAMPLE_YUV411;
+	} else {
+		return VA_STATUS_ERROR_INVALID_PARAMETER;
+	}
+
+	return i965_check_alloc_surface_bo(ctx, decode->render_object, 1, fourcc, subsampling);
+}
+
 VAStatus
 intel_decoder_sanity_check_input(VADriverContextP ctx,
 								 VAProfile profile,
@@ -1408,7 +1466,7 @@ intel_decoder_sanity_check_input(VADriverContextP ctx,
 		break;
 
 	case VAProfileJPEGBaseline:
-		vaStatus = VA_STATUS_SUCCESS;
+		vaStatus = intel_decoder_prepare_jpeg_surface(ctx, decode_state);
 		break;
 
 	case VAProfileVP8Version0_3:
