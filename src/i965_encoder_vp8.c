@@ -1241,69 +1241,52 @@ i965_encoder_vp8_free_surfaces(void **data)
 	free(vp8_surface);
 }
 
-static void
+static VAStatus
 i965_encoder_vp8_allocate_surfaces(VADriverContextP ctx,
 								   struct intel_encoder_context *encoder_context,
-								   struct object_surface *obj_surface,
-								   int forced_free)
+								   struct object_surface *obj_surface)
 {
 	struct i965_driver_data *i965 = i965_driver_data(ctx);
 	struct i965_encoder_vp8_context *vp8_context = encoder_context->vme_context;
 	struct i965_encoder_vp8_surface *vp8_surface;
-	int down_scaled_width_4x, down_scaled_height_4x;
-	int down_scaled_width_16x, down_scaled_height_16x;
+	VAStatus status;
 
 	if (!obj_surface)
-		return;
+		return VA_STATUS_ERROR_INVALID_SURFACE;
+	if (obj_surface->private_data && obj_surface->free_private_data == i965_encoder_vp8_free_surfaces)
+		return VA_STATUS_SUCCESS;
 
-	if (obj_surface->private_data && obj_surface->free_private_data) {
-		if (forced_free && obj_surface->free_private_data != i965_encoder_vp8_free_surfaces)
-			obj_surface->free_private_data(obj_surface->private_data);
-		else
-			return;
-	}
-
-	vp8_surface = calloc(1, sizeof(struct i965_encoder_vp8_surface));
-
-	if (!vp8_surface) {
-		obj_surface->private_data = NULL;
-		obj_surface->free_private_data = NULL;
-
-		return;
-	}
+	vp8_surface = calloc(1, sizeof(*vp8_surface));
+	if (!vp8_surface)
+		return VA_STATUS_ERROR_ALLOCATION_FAILED;
 
 	vp8_surface->ctx = ctx;
-
-	down_scaled_width_4x = vp8_context->down_scaled_width_4x;
-	down_scaled_height_4x = vp8_context->down_scaled_height_4x;
-	i965_CreateSurfaces(ctx,
-						down_scaled_width_4x,
-						down_scaled_height_4x,
-						VA_RT_FORMAT_YUV420,
-						1,
-						&vp8_surface->scaled_4x_surface_id);
+	status = i965_CreateSurfaces(ctx, vp8_context->down_scaled_width_4x,
+								 vp8_context->down_scaled_height_4x, VA_RT_FORMAT_YUV420,
+								 1, &vp8_surface->scaled_4x_surface_id);
+	if (status != VA_STATUS_SUCCESS) {
+		free(vp8_surface);
+		return status;
+	}
 	vp8_surface->scaled_4x_surface_obj = SURFACE(vp8_surface->scaled_4x_surface_id);
 
-	if (vp8_surface->scaled_4x_surface_obj)
-		i965_check_alloc_surface_bo(ctx, vp8_surface->scaled_4x_surface_obj, 1,
-									VA_FOURCC('N', 'V', '1', '2'), SUBSAMPLE_YUV420);
+	status = i965_CreateSurfaces(ctx, vp8_context->down_scaled_width_16x,
+								 vp8_context->down_scaled_height_16x, VA_RT_FORMAT_YUV420,
+								 1, &vp8_surface->scaled_16x_surface_id);
+	if (status != VA_STATUS_SUCCESS) {
+		void *data = vp8_surface;
 
-	down_scaled_width_16x = vp8_context->down_scaled_width_16x;
-	down_scaled_height_16x = vp8_context->down_scaled_height_16x;
-	i965_CreateSurfaces(ctx,
-						down_scaled_width_16x,
-						down_scaled_height_16x,
-						VA_RT_FORMAT_YUV420,
-						1,
-						&vp8_surface->scaled_16x_surface_id);
+		i965_encoder_vp8_free_surfaces(&data);
+		return status;
+	}
 	vp8_surface->scaled_16x_surface_obj = SURFACE(vp8_surface->scaled_16x_surface_id);
 
-	if (vp8_surface->scaled_16x_surface_obj)
-		i965_check_alloc_surface_bo(ctx, vp8_surface->scaled_16x_surface_obj, 1,
-									VA_FOURCC('N', 'V', '1', '2'), SUBSAMPLE_YUV420);
+	if (obj_surface->private_data && obj_surface->free_private_data)
+		obj_surface->free_private_data(&obj_surface->private_data);
 
 	obj_surface->private_data = vp8_surface;
 	obj_surface->free_private_data = i965_encoder_vp8_free_surfaces;
+	return VA_STATUS_SUCCESS;
 }
 
 static void
@@ -2203,15 +2186,23 @@ i965_encoder_vp8_get_paramters(VADriverContextP ctx,
 							   struct encode_state *encode_state,
 							   struct intel_encoder_context *encoder_context)
 {
-	VAQMatrixBufferVP8 *quant_params = (VAQMatrixBufferVP8 *)encode_state->q_matrix->buffer;
+	VAQMatrixBufferVP8 *quant_params;
+	VAStatus status;
 	struct i965_encoder_vp8_surface *vp8_surface;
+
+	if (!encode_state->q_matrix || !encode_state->q_matrix->buffer ||
+		encode_state->q_matrix->size_element < (int)sizeof(*quant_params))
+		return VA_STATUS_ERROR_INVALID_PARAMETER;
+	quant_params = (VAQMatrixBufferVP8 *)encode_state->q_matrix->buffer;
 
 	i965_encoder_vp8_update_internal_rc_mode(ctx, encode_state, encoder_context);
 	i965_encoder_vp8_get_sequence_parameter(ctx, encode_state, encoder_context);
 	i965_encoder_vp8_get_misc_parameters(ctx, encode_state, encoder_context);
 	i965_encoder_vp8_get_picture_parameter(ctx, encode_state, encoder_context);
 
-	i965_encoder_vp8_allocate_surfaces(ctx, encoder_context, encode_state->reconstructed_object, 1);
+	status = i965_encoder_vp8_allocate_surfaces(ctx, encoder_context, encode_state->reconstructed_object);
+	if (status != VA_STATUS_SUCCESS)
+		return status;
 	vp8_surface = encode_state->reconstructed_object->private_data;
 	vp8_surface->qp_index = quant_params->quantization_index[0];
 
@@ -4847,11 +4838,15 @@ i965_encoder_vp8_vme_pipeline(VADriverContextP ctx,
 {
 	struct i965_encoder_vp8_context *vp8_context = encoder_context->vme_context;
 
+	VAStatus status;
+
 	vp8_context->is_render_context = 1;
 
 	i965_encoder_vp8_vme_set_status_buffer(ctx, encode_state, encoder_context);
 
-	i965_encoder_vp8_get_paramters(ctx, encode_state, encoder_context);
+	status = i965_encoder_vp8_get_paramters(ctx, encode_state, encoder_context);
+	if (status != VA_STATUS_SUCCESS)
+		return status;
 
 	i965_encoder_vp8_vme_gpe_kernel_init(ctx, encode_state, encoder_context);
 	i965_encoder_vp8_vme_gpe_kernel_function(ctx, encode_state, encoder_context);
