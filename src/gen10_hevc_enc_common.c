@@ -518,7 +518,7 @@ gen10_hevc_enc_insert_slice_header(VADriverContextP ctx,
 		if (param->type == VAEncPackedHeaderSlice)
 			continue;
 
-		header_data = (uint8_t *)encode_state->packed_header_data_ext[start_index]->buffer;
+		header_data = (uint8_t *)encode_state->packed_header_data_ext[start_index + i]->buffer;
 		length_in_bits = param->bit_length;
 
 		gen10_hevc_enc_insert_object(ctx, batch, header_data, length_in_bits,
@@ -1306,6 +1306,9 @@ uint32_t gen10_hevc_get_emulation_num(unsigned char *ptr,
 	int i = 0;
 
 	header_offset = gen10_hevc_get_start_code_offset(ptr, size);
+	if (header_offset >= size)
+		return 0;
+
 	ptr += header_offset;
 
 	for (i = 0 ; i < (size - header_offset); i++, ptr++) {
@@ -1377,9 +1380,6 @@ gen10_hevc_enc_get_pic_header_size(struct encode_state *encode_state)
 		count = encode_state->slice_rawdata_count[slice_idx];
 		start_index = encode_state->slice_rawdata_index[slice_idx] &
 					  SLICE_PACKED_DATA_INDEX_MASK;
-
-		if (start_index >= 5)
-			break;
 
 		for (i = 0; i < count; i++) {
 			param = (VAEncPackedHeaderParameterBuffer *)

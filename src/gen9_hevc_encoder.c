@@ -2597,6 +2597,9 @@ unsigned int gen9_hevc_get_emulation_num(unsigned char *ptr,
 	int i = 0;
 
 	header_offset = gen9_hevc_get_start_code_offset(ptr, size);
+	if (header_offset >= size)
+		return 0;
+
 	ptr += header_offset;
 
 	for (i = 0 ; i < (size - header_offset); i++, ptr++) {
@@ -6875,7 +6878,7 @@ gen9_hevc_pak_insert_slice_header(VADriverContextP ctx,
 		if (param->type == VAEncPackedHeaderSlice)
 			continue;
 
-		header_data = (unsigned int *)encode_state->packed_header_data_ext[start_index]->buffer;
+		header_data = (unsigned int *)encode_state->packed_header_data_ext[start_index + i]->buffer;
 		length_in_bits = param->bit_length;
 		gen9_hevc_pak_insert_object(header_data, length_in_bits,
 									!param->has_emulation_bytes, 0, 0, 0,

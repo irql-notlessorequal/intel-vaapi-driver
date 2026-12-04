@@ -30,6 +30,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
+#include <limits.h>
 
 #include "intel_batchbuffer.h"
 #include "intel_driver.h"
@@ -37,6 +38,7 @@
 #include "i965_defines.h"
 #include "i965_drv_video.h"
 #include "i965_encoder.h"
+#include "i965_encoder_utils.h"
 #include "gen6_vme.h"
 #include "gen6_mfc.h"
 
@@ -1378,6 +1380,59 @@ error:
 }
 
 
+static bool
+hevc_packed_header_valid(struct buffer_store *parameters, struct buffer_store *data)
+{
+	const VAEncPackedHeaderParameterBuffer *header;
+
+	if (!parameters || !parameters->buffer || !data || !data->buffer ||
+		parameters->size_element < (int)sizeof(*header) || parameters->num_elements < 1)
+		return false;
+
+	header = (const VAEncPackedHeaderParameterBuffer *)parameters->buffer;
+	/* The insert commands round the signed bit count up to a dword. */
+	return header->bit_length <= INT_MAX - 31 &&
+		   intel_encoder_packed_header_size(data, header->bit_length) != 0;
+}
+
+static VAStatus
+hevc_check_packed_headers(const struct encode_state *encode)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_ELEMS(encode->packed_header_data); i++) {
+		if ((encode->packed_header_param[i] || encode->packed_header_data[i]) &&
+			!hevc_packed_header_valid(encode->packed_header_param[i], encode->packed_header_data[i]))
+			return VA_STATUS_ERROR_INVALID_PARAMETER;
+	}
+
+	if (encode->num_packed_header_params_ext != encode->num_packed_header_data_ext)
+		return VA_STATUS_ERROR_INVALID_PARAMETER;
+
+	for (i = 0; i < encode->num_packed_header_data_ext; i++) {
+		if (!hevc_packed_header_valid(encode->packed_header_params_ext[i], encode->packed_header_data_ext[i]))
+			return VA_STATUS_ERROR_INVALID_PARAMETER;
+	}
+
+	if (encode->num_slice_params_ext > encode->max_slice_num)
+		return VA_STATUS_ERROR_INVALID_PARAMETER;
+
+	for (i = 0; i < encode->num_slice_params_ext; i++) {
+		int start = encode->slice_rawdata_index[i] & SLICE_PACKED_DATA_INDEX_MASK;
+		int count = encode->slice_rawdata_count[i];
+		int header = encode->slice_header_index[i];
+
+		if (count && (start >= encode->num_packed_header_data_ext ||
+				  count > encode->num_packed_header_data_ext - start))
+			return VA_STATUS_ERROR_INVALID_PARAMETER;
+		if ((header & SLICE_PACKED_DATA_INDEX_TYPE) &&
+			(header & SLICE_PACKED_DATA_INDEX_MASK) >= encode->num_packed_header_data_ext)
+			return VA_STATUS_ERROR_INVALID_PARAMETER;
+	}
+
+	return VA_STATUS_SUCCESS;
+}
+
 static VAStatus
 intel_encoder_sanity_check_input(VADriverContextP ctx,
 								 VAProfile profile,
@@ -1435,6 +1490,9 @@ intel_encoder_sanity_check_input(VADriverContextP ctx,
 
 	case VAProfileHEVCMain:
 	case VAProfileHEVCMain10:  {
+		vaStatus = hevc_check_packed_headers(encode_state);
+		if (vaStatus != VA_STATUS_SUCCESS)
+			goto out;
 		vaStatus = intel_encoder_check_hevc_parameter(ctx, encode_state, encoder_context);
 		if (vaStatus != VA_STATUS_SUCCESS)
 			goto out;

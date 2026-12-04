@@ -3404,6 +3404,11 @@ i965_create_buffer_internal(VADriverContextP ctx,
 		return VA_STATUS_ERROR_UNSUPPORTED_BUFFERTYPE;
 	}
 
+	if (type == VAEncPackedHeaderDataBufferType &&
+		(!size || !num_elements || size > INT_MAX || num_elements > INT_MAX ||
+		 num_elements > (SIZE_MAX - (sizeof(uint32_t) - 1)) / size))
+		return VA_STATUS_ERROR_INVALID_PARAMETER;
+
 	bufferID = NEW_BUFFER_ID();
 	obj_buffer = BUFFER(bufferID);
 
@@ -3512,25 +3517,25 @@ i965_create_buffer_internal(VADriverContextP ctx,
 		}
 
 	} else {
-		int msize = size;
+		size_t data_size = (size_t)size * num_elements;
+		size_t alloc_size = data_size;
 
-		if (type == VAEncPackedHeaderDataBufferType) {
-			msize = ALIGN(size, 4);
+		if (type == VAEncPackedHeaderDataBufferType)
+			alloc_size = ALIGN(data_size, sizeof(uint32_t));
+
+		/* Wrapped buffers only need a placeholder. */
+		buffer_store->buffer = calloc(1, wrapper_flag ? sizeof(uint32_t) : alloc_size);
+		if (!buffer_store->buffer) {
+			if (wrapper_flag)
+				CALL_VTABLE(i965->wrapper_pdrvctx, vaStatus,
+							vaDestroyBuffer(i965->wrapper_pdrvctx, obj_buffer->wrapper_buffer));
+			free(buffer_store);
+			object_heap_free(&i965->buffer_heap, (struct object_base *)obj_buffer);
+			return VA_STATUS_ERROR_ALLOCATION_FAILED;
 		}
 
-		/* If the buffer is wrapped, it is enough to allocate 4 bytes */
-		if (wrapper_flag)
-			buffer_store->buffer = malloc(4);
-		else
-			buffer_store->buffer = malloc(msize * num_elements);
-		assert(buffer_store->buffer);
-
-		if (!wrapper_flag) {
-			if (data)
-				memcpy(buffer_store->buffer, data, size * num_elements);
-			else
-				memset(buffer_store->buffer, 0, size * num_elements);
-		}
+		if (!wrapper_flag && data)
+			memcpy(buffer_store->buffer, data, data_size);
 	}
 
 	buffer_store->num_elements = obj_buffer->num_elements;
@@ -4331,7 +4336,12 @@ i965_encoder_render_picture(VADriverContextP ctx,
 			break;
 
 		case VAEncPackedHeaderParameterBufferType: {
-			VAEncPackedHeaderParameterBuffer *param = (VAEncPackedHeaderParameterBuffer *)obj_buffer->buffer_store->buffer;
+			VAEncPackedHeaderParameterBuffer *param;
+
+			ASSERT_RET(obj_buffer->buffer_store->buffer &&
+					   obj_buffer->size_element >= (int)sizeof(*param) &&
+					   obj_buffer->num_elements > 0, VA_STATUS_ERROR_INVALID_PARAMETER);
+			param = (VAEncPackedHeaderParameterBuffer *)obj_buffer->buffer_store->buffer;
 			encode->last_packed_header_type = param->type;
 
 			if ((param->type == VAEncPackedHeaderRawData) ||
