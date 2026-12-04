@@ -65,6 +65,7 @@ public:
      */
     Surfaces createSurfaces(int w, int h, int format, size_t count = 1,
         const SurfaceAttribs& = SurfaceAttribs());
+    Surfaces createSurfacesWithPixelFormat(int w, int h, int format, unsigned fourcc);
 
     /**
      * Convenience wrapper for i965_DestroySurfaces.  May generate a non-fatal

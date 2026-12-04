@@ -60,6 +60,17 @@ Surfaces I965TestFixture::createSurfaces(int w, int h, int format, size_t count,
     return surfaces;
 }
 
+Surfaces I965TestFixture::createSurfacesWithPixelFormat(int w, int h, int format,
+    unsigned fourcc)
+{
+    SurfaceAttribs attributes(1);
+    attributes.front().type = VASurfaceAttribPixelFormat;
+    attributes.front().flags = VA_SURFACE_ATTRIB_SETTABLE;
+    attributes.front().value.type = VAGenericValueTypeInteger;
+    attributes.front().value.value.i = fourcc;
+    return createSurfaces(w, h, format, 1, attributes);
+}
+
 void I965TestFixture::destroySurfaces(Surfaces& surfaces)
 {
     EXPECT_STATUS(
