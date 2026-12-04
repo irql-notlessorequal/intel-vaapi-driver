@@ -1779,8 +1779,10 @@ void intel_avc_slice_insert_packed_data(VADriverContextP ctx,
 															 pPicParameter,
 															 pSliceParameter,
 															 &slice_header);
-		if (!slice_header)
+		if (!slice_header) {
+			encode_state->slice_header_failed = true;
 			return;
+		}
 
 		mfc_context->insert_object(ctx, encoder_context,
 								   (unsigned int *)slice_header,

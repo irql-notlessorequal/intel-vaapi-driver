@@ -1152,6 +1152,11 @@ intel_hevc_slice_insert_packed_data(VADriverContextP ctx,
 															  pSliceParameter,
 															  &slice_header,
 															  0);
+		if (!slice_header) {
+			encode_state->slice_header_failed = true;
+			return;
+		}
+
 		mfc_context->insert_object(ctx, encoder_context,
 								   (unsigned int *)slice_header,
 								   ALIGN(slice_header_length_in_bits, 32) >> 5,
@@ -1272,12 +1277,11 @@ gen9_hcpe_hevc_pipeline_slice_programing(VADriverContextP ctx,
 			intel_hcpe_hevc_pipeline_header_programing(ctx, encode_state, encoder_context, slice_batch);
 
 		intel_hevc_slice_insert_packed_data(ctx, encode_state, encoder_context, slice_index, slice_batch);
+		if (encode_state->slice_header_failed)
+			return;
 
 		/*
 		slice_header_length_in_bits = build_hevc_slice_header(pSequenceParameter, pPicParameter, pSliceParameter, &slice_header, slice_index);
-		if (!slice_header)
-			return;
-
 		int skip_emul_byte_cnt = intel_hevc_find_skipemulcnt((unsigned char *)slice_header, slice_header_length_in_bits);
 
 		mfc_context->insert_object(ctx, encoder_context,
@@ -1447,6 +1451,11 @@ gen9_hcpe_hevc_software_batchbuffer(VADriverContextP ctx,
 
 	for (i = 0; i < encode_state->num_slice_params_ext; i++) {
 		gen9_hcpe_hevc_pipeline_slice_programing(ctx, encode_state, encoder_context, i, batch);
+		if (encode_state->slice_header_failed) {
+			intel_batchbuffer_free(batch);
+			mfc_context->aux_batchbuffer = NULL;
+			return NULL;
+		}
 	}
 
 	intel_batchbuffer_align(batch, 8);
@@ -1481,6 +1490,8 @@ gen9_hcpe_hevc_pipeline_programing(VADriverContextP ctx,
 #else
 	slice_batch_bo = gen9_hcpe_hevc_hardware_batchbuffer(ctx, encode_state, encoder_context);
 #endif
+	if (!slice_batch_bo)
+		return;
 
 	// begin programing
 	if (i965->intel.has_bsd2)
@@ -2075,6 +2086,8 @@ gen9_hcpe_hevc_encode_picture(VADriverContextP ctx,
 		intel_hcpe_hevc_prepare(ctx, encode_state, encoder_context);
 		/*Programing bcs pipeline*/
 		gen9_hcpe_hevc_pipeline_programing(ctx, encode_state, encoder_context); //filling the pipeline
+		if (encode_state->slice_header_failed)
+			return VA_STATUS_ERROR_ALLOCATION_FAILED;
 		gen9_hcpe_run(ctx, encode_state, encoder_context);
 		if (rate_control_mode == VA_RC_CBR /*|| rate_control_mode == VA_RC_VBR*/) {
 			gen9_hcpe_stop(ctx, encode_state, encoder_context, &current_frame_bits_size);

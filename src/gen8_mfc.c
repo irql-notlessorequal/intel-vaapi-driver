@@ -1310,6 +1310,8 @@ gen8_mfc_avc_pipeline_slice_programing(VADriverContextP ctx,
 	}
 
 	intel_avc_slice_insert_packed_data(ctx, encode_state, encoder_context, slice_index, slice_batch);
+	if (encode_state->slice_header_failed)
+		return;
 
 	dri_bo_map(vme_context->vme_output.bo, 1);
 	msg_ptr = (unsigned char *)vme_context->vme_output.bo->virtual;
@@ -1371,6 +1373,11 @@ gen8_mfc_avc_software_batchbuffer(VADriverContextP ctx,
 	batch_bo = batch->buffer;
 	for (i = 0; i < encode_state->num_slice_params_ext; i++) {
 		gen8_mfc_avc_pipeline_slice_programing(ctx, encode_state, encoder_context, i, batch);
+		if (encode_state->slice_header_failed) {
+			intel_batchbuffer_free(batch);
+			mfc_context->aux_batchbuffer = NULL;
+			return NULL;
+		}
 	}
 
 	intel_batchbuffer_align(batch, 8);
@@ -1669,6 +1676,8 @@ gen8_mfc_avc_batchbuffer_slice(VADriverContextP ctx,
 	}
 
 	intel_avc_slice_insert_packed_data(ctx, encode_state, encoder_context, slice_index, slice_batch);
+	if (encode_state->slice_header_failed)
+		return;
 
 	intel_batchbuffer_align(slice_batch, 64); /* aligned by an Cache-line */
 	head_offset = intel_batchbuffer_used_size(slice_batch);
@@ -1732,6 +1741,12 @@ gen8_mfc_avc_batchbuffer_pipeline(VADriverContextP ctx,
 
 	for (i = 0; i < encode_state->num_slice_params_ext; i++) {
 		gen8_mfc_avc_batchbuffer_slice(ctx, encode_state, encoder_context, i);
+		if (encode_state->slice_header_failed) {
+			intel_batchbuffer_discard(batch);
+			intel_batchbuffer_free(mfc_context->aux_batchbuffer);
+			mfc_context->aux_batchbuffer = NULL;
+			return;
+		}
 	}
 	{
 		struct intel_batchbuffer *slice_batch = mfc_context->aux_batchbuffer;
@@ -1778,8 +1793,11 @@ gen8_mfc_avc_hardware_batchbuffer(VADriverContextP ctx,
 {
 	struct gen6_mfc_context *mfc_context = encoder_context->mfc_context;
 
-	dri_bo_reference(mfc_context->aux_batchbuffer_surface.bo);
 	gen8_mfc_build_avc_batchbuffer(ctx, encode_state, encoder_context);
+	if (encode_state->slice_header_failed)
+		return NULL;
+
+	dri_bo_reference(mfc_context->aux_batchbuffer_surface.bo);
 
 	return mfc_context->aux_batchbuffer_surface.bo;
 }
@@ -1802,6 +1820,8 @@ gen8_mfc_avc_pipeline_programing(VADriverContextP ctx,
 		slice_batch_bo = gen8_mfc_avc_software_batchbuffer(ctx, encode_state, encoder_context);
 	else
 		slice_batch_bo = gen8_mfc_avc_hardware_batchbuffer(ctx, encode_state, encoder_context);
+	if (!slice_batch_bo)
+		return;
 
 
 	// begin programing
@@ -1841,6 +1861,8 @@ gen8_mfc_avc_encode_picture(VADriverContextP ctx,
 		intel_mfc_avc_prepare(ctx, encode_state, encoder_context);
 		/*Programing bcs pipeline*/
 		gen8_mfc_avc_pipeline_programing(ctx, encode_state, encoder_context);   //filling the pipeline
+		if (encode_state->slice_header_failed)
+			return VA_STATUS_ERROR_ALLOCATION_FAILED;
 		gen8_mfc_run(ctx, encode_state, encoder_context);
 		if (rate_control_mode == VA_RC_CBR || rate_control_mode == VA_RC_VBR) {
 			gen8_mfc_stop(ctx, encode_state, encoder_context, &current_frame_bits_size);

@@ -3116,8 +3116,10 @@ gen9_vdenc_mfx_avc_insert_slice_packed_data(VADriverContextP ctx,
 			slice_params->macroblock_address = saved_macroblock_address;
 		}
 
-		if (!slice_header)
+		if (!slice_header) {
+			encode_state->slice_header_failed = true;
 			return;
+		}
 
 		if (insert_one_zero_byte) {
 			slice_header1 += 1;
@@ -3544,6 +3546,8 @@ gen9_vdenc_mfx_avc_single_slice(VADriverContextP ctx,
 									 encoder_context,
 									 slice_param,
 									 slice_index);
+	if (encode_state->slice_header_failed)
+		return;
 
 	if (!vdenc_context->is_frame_level_vdenc) {
 		gen95_vdenc_vdecn_weihgtsoffsets_state(ctx,
@@ -3591,6 +3595,8 @@ gen9_vdenc_mfx_vdenc_avc_slices(VADriverContextP ctx,
 											slice_param,
 											next_slice_param,
 											slice_index);
+			if (encode_state->slice_header_failed)
+				return;
 
 			if (vdenc_context->is_frame_level_vdenc)
 				break;
@@ -3829,6 +3835,10 @@ gen9_vdenc_avc_encode_picture(VADriverContextP ctx,
 		}
 
 		gen9_vdenc_mfx_vdenc_pipeline(ctx, encode_state, encoder_context);
+		if (encode_state->slice_header_failed) {
+			intel_batchbuffer_discard(batch);
+			return VA_STATUS_ERROR_ALLOCATION_FAILED;
+		}
 		gen9_vdenc_read_status(ctx, encoder_context);
 
 		intel_batchbuffer_end_atomic(batch);

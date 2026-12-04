@@ -6902,8 +6902,10 @@ gen9_hevc_pak_insert_slice_header(VADriverContextP ctx,
 													&slice_header,
 													0);
 
-		if (!slice_header)
+		if (!slice_header) {
+			encode_state->slice_header_failed = true;
 			return;
+		}
 
 		gen9_hevc_pak_insert_object((unsigned int *)slice_header, slice_header_bits,
 									1, 1, 0, 5,
@@ -6967,6 +6969,8 @@ gen9_hevc_pak_slice_level(VADriverContextP ctx,
 
 		gen9_hevc_pak_insert_slice_header(ctx, encode_state, encoder_context,
 										  slice_idx, slice_batch);
+		if (encode_state->slice_header_failed)
+			return VA_STATUS_ERROR_ALLOCATION_FAILED;
 
 		BEGIN_BCS_BATCH(slice_batch, 2);
 		OUT_BCS_BATCH(slice_batch, 0);
@@ -7259,7 +7263,7 @@ gen9_hevc_pak_pipeline(VADriverContextP ctx,
 		 generic_state->curr_pak_pass++) {
 		va_status = gen9_hevc_pak_picture_level(ctx, encode_state, encoder_context);
 		if (va_status != VA_STATUS_SUCCESS)
-			goto EXIT;
+			break;
 
 		gen9_hevc_pak_read_status(ctx, encoder_context);
 	}
@@ -7268,6 +7272,11 @@ gen9_hevc_pak_pipeline(VADriverContextP ctx,
 		intel_batchbuffer_free(priv_ctx->res_pak_slice_batch_buffer);
 
 		priv_ctx->res_pak_slice_batch_buffer = NULL;
+	}
+
+	if (va_status != VA_STATUS_SUCCESS) {
+		intel_batchbuffer_discard(batch);
+		goto EXIT;
 	}
 
 	intel_batchbuffer_end_atomic(batch);

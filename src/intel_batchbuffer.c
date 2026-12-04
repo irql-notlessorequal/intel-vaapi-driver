@@ -149,6 +149,16 @@ intel_batchbuffer_flush(struct intel_batchbuffer *batch)
 }
 
 void
+intel_batchbuffer_discard(struct intel_batchbuffer *batch)
+{
+	drm_intel_gem_bo_clear_relocs(batch->buffer, 0);
+	batch->ptr = batch->map;
+	batch->emit_start = NULL;
+	batch->emit_total = 0;
+	batch->atomic = 0;
+}
+
+void
 intel_batchbuffer_emit_dword(struct intel_batchbuffer *batch, unsigned int x)
 {
 	assert(intel_batchbuffer_space(batch) >= 4);

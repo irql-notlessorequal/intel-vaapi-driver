@@ -258,6 +258,7 @@ struct encode_state {
 	int max_slice_params_ext;
 	int num_slice_params_ext;
 
+	int slice_header_failed;
 	/* Check the user-configurable packed_header attribute.
 	 * Currently it is mainly used to check whether the packed slice_header data
 	 * is provided by user or the driver.

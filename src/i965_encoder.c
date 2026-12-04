@@ -1534,6 +1534,7 @@ intel_encoder_end_picture(VADriverContextP ctx,
 	if (vaStatus != VA_STATUS_SUCCESS)
 		return vaStatus;
 
+	encode_state->slice_header_failed = false;
 	encoder_context->mfc_brc_prepare(encode_state, encoder_context);
 
 	/* VME or PAK stages are separately invoked if middleware configured the corresponding

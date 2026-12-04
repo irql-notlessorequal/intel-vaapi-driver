@@ -9862,8 +9862,10 @@ gen9_mfc_avc_insert_slice_packed_data(VADriverContextP ctx,
 															 pic_param,
 															 slice_params,
 															 &slice_header);
-		if (!slice_header)
+		if (!slice_header) {
+			encode_state->slice_header_failed = true;
 			return;
+		}
 
 		gen9_mfc_avc_insert_object(ctx,
 								   encoder_context,
@@ -10360,6 +10362,8 @@ gen9_mfc_avc_single_slice(VADriverContextP ctx,
 								   slice_param,
 								   slice_index,
 								   slice_batch);
+		if (encode_state->slice_header_failed)
+			return;
 
 		BEGIN_BCS_BATCH(slice_batch, 2);
 		OUT_BCS_BATCH(slice_batch, 0);
@@ -10426,6 +10430,8 @@ gen9_avc_pak_slice_level(VADriverContextP ctx,
 									  slice_param,
 									  next_slice_param,
 									  slice_index);
+			if (encode_state->slice_header_failed)
+				return;
 			slice_param++;
 			slice_index++;
 
@@ -11017,12 +11023,19 @@ gen9_avc_encode_picture(VADriverContextP ctx,
 		}
 		gen9_avc_pak_picture_level(ctx, encode_state, encoder_context);
 		gen9_avc_pak_slice_level(ctx, encode_state, encoder_context);
+		if (encode_state->slice_header_failed)
+			break;
 		gen9_avc_read_mfc_status(ctx, encoder_context);
 	}
 
 	if (avc_ctx->pres_slice_batch_buffer_2nd_level) {
 		intel_batchbuffer_free(avc_ctx->pres_slice_batch_buffer_2nd_level);
 		avc_ctx->pres_slice_batch_buffer_2nd_level = NULL;
+	}
+
+	if (encode_state->slice_header_failed) {
+		intel_batchbuffer_discard(batch);
+		return VA_STATUS_ERROR_ALLOCATION_FAILED;
 	}
 
 	intel_batchbuffer_end_atomic(batch);

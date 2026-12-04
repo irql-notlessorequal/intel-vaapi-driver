@@ -46,6 +46,7 @@ void intel_batchbuffer_require_space(struct intel_batchbuffer *batch, unsigned i
 void intel_batchbuffer_data(struct intel_batchbuffer *batch, void *data, unsigned int size);
 void intel_batchbuffer_emit_mi_flush(struct intel_batchbuffer *batch);
 void intel_batchbuffer_flush(struct intel_batchbuffer *batch);
+void intel_batchbuffer_discard(struct intel_batchbuffer *batch);
 void intel_batchbuffer_begin_batch(struct intel_batchbuffer *batch, int total);
 void intel_batchbuffer_advance_batch(struct intel_batchbuffer *batch);
 void intel_batchbuffer_check_batchbuffer_flag(struct intel_batchbuffer *batch, int flag);

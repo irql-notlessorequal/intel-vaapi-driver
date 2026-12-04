@@ -5623,6 +5623,8 @@ gen10_hevc_pak_slice_level(VADriverContextP ctx,
 
 			gen10_hevc_enc_insert_slice_header(ctx, encode_state, encoder_context,
 											   batch, slice_index);
+			if (encode_state->slice_header_failed)
+				return;
 
 
 			memset(&second_level_batch, 0, sizeof(second_level_batch));
@@ -5773,6 +5775,10 @@ gen10_hevc_pak_pipeline(VADriverContextP ctx,
 
 		gen10_hevc_pak_picture_level(ctx, encode_state, encoder_context);
 		gen10_hevc_pak_slice_level(ctx, encode_state, encoder_context);
+		if (encode_state->slice_header_failed) {
+			intel_batchbuffer_discard(batch);
+			return VA_STATUS_ERROR_ALLOCATION_FAILED;
+		}
 		gen10_hevc_read_mfc_status(ctx, encoder_context);
 	}
 
@@ -5794,6 +5800,10 @@ gen10_hevc_pak_pipeline(VADriverContextP ctx,
 		ADVANCE_BCS_BATCH(batch);
 		gen10_hevc_pak_picture_level(ctx, encode_state, encoder_context);
 		gen10_hevc_pak_slice_level(ctx, encode_state, encoder_context);
+		if (encode_state->slice_header_failed) {
+			intel_batchbuffer_discard(batch);
+			return VA_STATUS_ERROR_ALLOCATION_FAILED;
+		}
 		gen10_hevc_read_mfc_status(ctx, encoder_context);
 		intel_batchbuffer_end_atomic(batch);
 		intel_batchbuffer_flush(batch);
