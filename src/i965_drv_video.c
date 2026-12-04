@@ -3945,7 +3945,14 @@ i965_BeginPicture(VADriverContextP ctx,
 	{                                                                   \
 		struct category##_state *category = &obj_context->codec_state.category; \
 		if (category->num_##member == category->max_##member) {         \
-			category->member = realloc(category->member, (category->max_##member + NUM_SLICES) * sizeof(*category->member)); \
+			struct buffer_store **grown;                                 \
+			if (category->max_##member > INT_MAX - NUM_SLICES ||           \
+				(size_t)(category->max_##member + NUM_SLICES) > SIZE_MAX / sizeof(*grown)) \
+				return VA_STATUS_ERROR_ALLOCATION_FAILED;                 \
+			grown = realloc(category->member, (category->max_##member + NUM_SLICES) * sizeof(*grown)); \
+			if (!grown)                                                  \
+				return VA_STATUS_ERROR_ALLOCATION_FAILED;                 \
+			category->member = grown;                                     \
 			memset(category->member + category->max_##member, 0, NUM_SLICES * sizeof(*category->member)); \
 			category->max_##member += NUM_SLICES;                       \
 		}                                                               \
@@ -4252,6 +4259,45 @@ i965_encoder_render_misc_parameter_buffer(VADriverContextP ctx,
 }
 
 static VAStatus
+i965_reserve_slice_metadata(struct encode_state *encode, int index)
+{
+	int old_capacity = encode->max_slice_num;
+	int capacity;
+	int *rawdata_index, *rawdata_count, *header_index;
+
+	if (index < old_capacity)
+		return VA_STATUS_SUCCESS;
+	if (index > INT_MAX - NUM_SLICES || (size_t)(index + NUM_SLICES) > SIZE_MAX / sizeof(int))
+		return VA_STATUS_ERROR_ALLOCATION_FAILED;
+
+	capacity = index + NUM_SLICES;
+	rawdata_index = calloc(capacity, sizeof(*rawdata_index));
+	rawdata_count = calloc(capacity, sizeof(*rawdata_count));
+	header_index = calloc(capacity, sizeof(*header_index));
+	if (!rawdata_index || !rawdata_count || !header_index) {
+		free(rawdata_index);
+		free(rawdata_count);
+		free(header_index);
+		return VA_STATUS_ERROR_ALLOCATION_FAILED;
+	}
+
+	if (old_capacity) {
+		memcpy(rawdata_index, encode->slice_rawdata_index, old_capacity * sizeof(*rawdata_index));
+		memcpy(rawdata_count, encode->slice_rawdata_count, old_capacity * sizeof(*rawdata_count));
+		memcpy(header_index, encode->slice_header_index, old_capacity * sizeof(*header_index));
+	}
+	free(encode->slice_rawdata_index);
+	free(encode->slice_rawdata_count);
+	free(encode->slice_header_index);
+	encode->slice_rawdata_index = rawdata_index;
+	encode->slice_rawdata_count = rawdata_count;
+	encode->slice_header_index = header_index;
+	encode->max_slice_num = capacity;
+
+	return VA_STATUS_SUCCESS;
+}
+
+static VAStatus
 i965_encoder_render_picture(VADriverContextP ctx,
 							VAContextID context,
 							VABufferID *buffers,
@@ -4296,41 +4342,18 @@ i965_encoder_render_picture(VADriverContextP ctx,
 			vaStatus = I965_RENDER_ENCODE_BUFFER(huffman_table);
 			break;
 
-		case VAEncSliceParameterBufferType:
-			vaStatus = I965_RENDER_ENCODE_BUFFER(slice_parameter_ext);
-			if (vaStatus == VA_STATUS_SUCCESS) {
-				/* When the max number of slices is updated, it also needs
-				 * to reallocate the arrays that is used to store
-				 * the packed data index/count for the slice
-				 */
-				if (!(encode->packed_header_flag & VA_ENC_PACKED_HEADER_SLICE)) {
-					encode->slice_index++;
-				}
-				if (encode->slice_index == encode->max_slice_num) {
-					int slice_num = encode->max_slice_num;
-					encode->slice_rawdata_index = realloc(encode->slice_rawdata_index,
-														  (slice_num + NUM_SLICES) * sizeof(int));
-					encode->slice_rawdata_count = realloc(encode->slice_rawdata_count,
-														  (slice_num + NUM_SLICES) * sizeof(int));
-					encode->slice_header_index = realloc(encode->slice_header_index,
-														 (slice_num + NUM_SLICES) * sizeof(int));
-					memset(encode->slice_rawdata_index + slice_num, 0,
-						   sizeof(int) * NUM_SLICES);
-					memset(encode->slice_rawdata_count + slice_num, 0,
-						   sizeof(int) * NUM_SLICES);
-					memset(encode->slice_header_index + slice_num, 0,
-						   sizeof(int) * NUM_SLICES);
+		case VAEncSliceParameterBufferType: {
+			bool advances_slice = !(encode->packed_header_flag & VA_ENC_PACKED_HEADER_SLICE);
+			int index = MAX(encode->num_slice_params_ext, encode->slice_index + advances_slice);
 
-					encode->max_slice_num += NUM_SLICES;
-					if ((encode->slice_rawdata_index == NULL) ||
-						(encode->slice_header_index == NULL)  ||
-						(encode->slice_rawdata_count == NULL)) {
-						vaStatus = VA_STATUS_ERROR_ALLOCATION_FAILED;
-						return vaStatus;
-					}
-				}
-			}
+			vaStatus = i965_reserve_slice_metadata(encode, index);
+			if (vaStatus != VA_STATUS_SUCCESS)
+				return vaStatus;
+			vaStatus = I965_RENDER_ENCODE_BUFFER(slice_parameter_ext);
+			if (vaStatus == VA_STATUS_SUCCESS && advances_slice)
+				encode->slice_index++;
 			break;
+		}
 
 		case VAEncPackedHeaderParameterBufferType: {
 			VAEncPackedHeaderParameterBuffer *param;
@@ -4369,8 +4392,17 @@ i965_encoder_render_picture(VADriverContextP ctx,
 
 			if (encode->last_packed_header_type == VAEncPackedHeaderRawData ||
 				encode->last_packed_header_type == VAEncPackedHeaderSlice) {
-				vaStatus = I965_RENDER_ENCODE_BUFFER(packed_header_data_ext);
+				bool advances_slice = (encode->packed_header_flag & VA_ENC_PACKED_HEADER_SLICE) &&
+									  encode->last_packed_header_type == VAEncPackedHeaderSlice;
 
+				if (obj_config->profile != VAProfileVP9Profile0) {
+					vaStatus = i965_reserve_slice_metadata(encode, encode->slice_index + advances_slice);
+					if (vaStatus != VA_STATUS_SUCCESS)
+						return vaStatus;
+				}
+				vaStatus = I965_RENDER_ENCODE_BUFFER(packed_header_data_ext);
+				if (vaStatus != VA_STATUS_SUCCESS)
+					return vaStatus;
 				if (obj_config->profile == VAProfileVP9Profile0)
 					break;
 
@@ -4394,26 +4426,6 @@ i965_encoder_render_picture(VADriverContextP ctx,
 						encode->slice_header_index[encode->slice_index] =
 							SLICE_PACKED_DATA_INDEX_TYPE | (encode->num_packed_header_data_ext - 1);
 						encode->slice_index++;
-						/* Reallocate the buffer to record the index/count of
-						 * packed_data for one slice.
-						 */
-						if (encode->slice_index == encode->max_slice_num) {
-							int slice_num = encode->max_slice_num;
-
-							encode->slice_rawdata_index = realloc(encode->slice_rawdata_index,
-																  (slice_num + NUM_SLICES) * sizeof(int));
-							encode->slice_rawdata_count = realloc(encode->slice_rawdata_count,
-																  (slice_num + NUM_SLICES) * sizeof(int));
-							encode->slice_header_index = realloc(encode->slice_header_index,
-																 (slice_num + NUM_SLICES) * sizeof(int));
-							memset(encode->slice_rawdata_index + slice_num, 0,
-								   sizeof(int) * NUM_SLICES);
-							memset(encode->slice_rawdata_count + slice_num, 0,
-								   sizeof(int) * NUM_SLICES);
-							memset(encode->slice_header_index + slice_num, 0,
-								   sizeof(int) * NUM_SLICES);
-							encode->max_slice_num += NUM_SLICES;
-						}
 					}
 				} else {
 					if (vaStatus == VA_STATUS_SUCCESS) {
