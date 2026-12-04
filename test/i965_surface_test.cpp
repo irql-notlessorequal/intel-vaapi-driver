@@ -26,6 +26,8 @@
 
 #include <algorithm>
 #include <set>
+#include <unistd.h>
+#include <va/va_drmcommon.h>
 
 static const std::set<unsigned> pixelFormats = {
     /** Defined in va/va.h **/
@@ -116,4 +118,48 @@ TEST_F(CreateSurfacesTest, UnsupportedPixelFormats)
                 &surface, 1, attributes.data(), attributes.size()));
         EXPECT_INVALID_ID(surface);
     }
+}
+
+TEST_F(CreateSurfacesTest, Prime2RoundTrip)
+{
+    VADriverContextP ctx(*this);
+    ASSERT_PTR(ctx);
+    ASSERT_PTR(ctx->vtable->vaExportSurfaceHandle);
+    Surfaces surfaces = createSurfacesWithPixelFormat(128, 128, VA_RT_FORMAT_YUV420,
+        VA_FOURCC_NV12);
+    ASSERT_FALSE(HasFailure());
+
+    for (unsigned flags : {VA_EXPORT_SURFACE_SEPARATE_LAYERS,
+                           VA_EXPORT_SURFACE_COMPOSED_LAYERS}) {
+        SCOPED_TRACE(flags);
+        VADRMPRIMESurfaceDescriptor desc = {};
+        VAStatus status = ctx->vtable->vaExportSurfaceHandle(ctx, surfaces.front(),
+            VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2, flags | VA_EXPORT_SURFACE_READ_ONLY,
+            &desc);
+        EXPECT_STATUS(status);
+        if (status != VA_STATUS_SUCCESS)
+            continue;
+
+        SurfaceAttribs attrs(2);
+        attrs[0].type = VASurfaceAttribMemoryType;
+        attrs[0].flags = VA_SURFACE_ATTRIB_SETTABLE;
+        attrs[0].value.type = VAGenericValueTypeInteger;
+        attrs[0].value.value.i = VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2;
+        attrs[1].type = VASurfaceAttribExternalBufferDescriptor;
+        attrs[1].flags = VA_SURFACE_ATTRIB_SETTABLE;
+        attrs[1].value.type = VAGenericValueTypePointer;
+        attrs[1].value.value.p = &desc;
+
+        VASurfaceID imported = VA_INVALID_SURFACE;
+        status = ctx->vtable->vaCreateSurfaces2(ctx, VA_RT_FORMAT_YUV420,
+            desc.width, desc.height, &imported, 1, attrs.data(), attrs.size());
+        EXPECT_STATUS(status);
+        if (status == VA_STATUS_SUCCESS)
+            EXPECT_STATUS(ctx->vtable->vaDestroySurfaces(ctx, &imported, 1));
+
+        for (unsigned i = 0; i < desc.num_objects; i++)
+            close(desc.objects[i].fd);
+    }
+
+    destroySurfaces(surfaces);
 }
