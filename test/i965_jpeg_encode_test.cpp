@@ -307,9 +307,9 @@ protected:
         ASSERT_PTR(pd.get());
 
         ASSERT_NO_FAILURE(
-            Surfaces osurfaces = createSurfaces(
+            Surfaces osurfaces = createSurfacesWithPixelFormat(
                 pd->pparam.picture_width, pd->pparam.picture_height,
-                pd->format));;
+                pd->format, pd->fourcc));
 
         ConfigAttribs attribs(
             1, {type:VAConfigAttribRTFormat, value:pd->format});
