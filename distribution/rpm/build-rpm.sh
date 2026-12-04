@@ -19,7 +19,8 @@ if [[ -n ${BASH_SOURCE[0]:-} ]]; then
   src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 else
   remote=true
-  src=$(mktemp -d -t intel-vaapi-driver.XXXXXXXXXX)
+  workspace_root=$(cd -- "${TMPDIR:-/tmp}" && pwd -P)
+  src=$(mktemp -d -- "$workspace_root/intel-vaapi-driver.XXXXXXXXXX")
   trap 'rm -rf -- "$src"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
