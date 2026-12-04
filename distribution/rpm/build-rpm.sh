@@ -15,12 +15,19 @@ fi
 
 output=$PWD
 remote=false
+staging=''
 if [[ -n ${BASH_SOURCE[0]:-} ]]; then
   src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 else
   remote=true
-  src=$(mktemp -d -t intel-vaapi-driver.XXXXXXXXXX)
-  trap 'rm -rf -- "$src"' EXIT
+  workspace_root=$(cd -- "${TMPDIR:-/tmp}" && pwd -P)
+  src=$(mktemp -d -- "$workspace_root/intel-vaapi-driver.XXXXXXXXXX")
+  trap '
+    if [[ -n $staging ]]; then
+      rm -rf -- "$staging"
+    fi
+    rm -rf -- "$src"
+  ' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   echo "Build working directory: $src"
@@ -46,10 +53,14 @@ fi
 echo "Building rpm for version $version..."
 
 if "$remote"; then
-  packaging_ref="refs/tags/$version"
-  # shortcut: master fixes old packaging; pin a compatible ref if master diverges.
-  if { echo "$version"; echo '2.4.5'; } | sort --version-sort --check=quiet; then
-    packaging_ref='refs/heads/master'
+  legacy_version='2.4.5'
+  if [[ $version == "$legacy_version" ]]; then
+    packaging_ref='3fa81b7976147a81ea80f8aa280c279718c1b6ff'
+  elif printf '%s\n' "$version" "$legacy_version" | sort --version-sort --check=quiet; then
+    printf 'Checkout-free builds are unavailable for %s.\n' "$version" >&2
+    exit 1
+  else
+    packaging_ref="refs/tags/$version"
   fi
   echo "Packaging ref: $packaging_ref"
   for file in intel-vaapi-driver.spec intel-vaapi-driver.metainfo.xml intel-vaapi-driver.metainfo-chipsets.sh; do
@@ -74,14 +85,22 @@ if (( ${#packages[@]} == 0 )); then
   echo 'rpmbuild produced no matching RPM.' >&2
   exit 1
 fi
+if "$remote"; then
+  staging=$(mktemp -d -- "$output/.intel-vaapi-driver-rpms.XXXXXXXXXX")
+fi
 for package in "${packages[@]}"; do
   if "$remote"; then
-    destination="$output/${package##*/}"
-    if [[ -e $destination || -L $destination ]]; then
-      destination=$(mktemp -- "${destination%.rpm}-$(date +%s)-XXXXXX.rpm")
-      cp -- "$package" "$destination"
-    else
-      cp --update=none-fail -- "$package" "$destination"
+    filename=${package##*/}
+    staged_rpm="$staging/$filename"
+    cp -- "$package" "$staged_rpm"
+    destination="$output/$filename"
+    if ! ln -T -- "$staged_rpm" "$destination" 2>/dev/null; then
+      if [[ ! -e $destination && ! -L $destination ]]; then
+        printf 'Could not publish RPM at %s\n' "$destination" >&2
+        exit 1
+      fi
+      destination="$output/${filename%.rpm}-${staging##*.}.rpm"
+      ln -T -- "$staged_rpm" "$destination"
     fi
     package=$destination
   fi

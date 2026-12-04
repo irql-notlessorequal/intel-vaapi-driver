@@ -2,7 +2,7 @@
 m4_define([intel_vaapi_driver_major_version], [2])
 m4_define([intel_vaapi_driver_minor_version], [4])
 m4_define([intel_vaapi_driver_micro_version], [6])
-m4_define([intel_vaapi_driver_pre_version],   [1])
+m4_define([intel_vaapi_driver_pre_version],   [0])
 m4_define([intel_vaapi_driver_version],
           [intel_vaapi_driver_major_version.intel_vaapi_driver_minor_version.intel_vaapi_driver_micro_version])
 m4_if(intel_vaapi_driver_pre_version, [0], [], [
@@ -72,75 +72,54 @@ AC_ARG_WITH([generations],
                     [hardware generation preset: default, all, enforced, custom @<:@default=default@:>@])],
     [], [with_generations="default"])
 
-AC_ARG_ENABLE([gen6-support],
-    [AC_HELP_STRING([--enable-gen6-support],
-                    [build with Gen6 support @<:@default=yes@:>@])],
-    [], [enable_gen6_support="yes"])
-
-AC_ARG_ENABLE([gen7-support],
-    [AC_HELP_STRING([--enable-gen7-support],
-                    [build with Gen7 support @<:@default=yes@:>@])],
-    [], [enable_gen7_support="yes"])
-
-AC_ARG_ENABLE([gen75-support],
-    [AC_HELP_STRING([--enable-gen75-support],
-                    [build with Gen7.5 support @<:@default=yes@:>@])],
-    [], [enable_gen75_support="yes"])
-
-AC_ARG_ENABLE([gen8-bdw],
-    [AC_HELP_STRING([--enable-gen8-bdw],
-                    [build with Broadwell support @<:@default=yes@:>@])],
-    [], [enable_gen8_bdw="yes"])
-
-AC_ARG_ENABLE([gen8-lp],
-    [AC_HELP_STRING([--enable-gen8-lp],
-                    [build with Cherryview/Braswell support @<:@default=yes@:>@])],
-    [], [enable_gen8_lp="yes"])
-
-AC_ARG_ENABLE([gen9-support],
-    [AC_HELP_STRING([--enable-gen9-support],
-                    [build with Gen9 support @<:@default=yes@:>@])],
-    [], [enable_gen9_support="yes"])
-
-AC_ARG_ENABLE([gen10-support],
-    [AC_HELP_STRING([--enable-gen10-support],
-                    [build with Gen10 (Cannon Lake) support @<:@default=no@:>@])],
-    [], [enable_gen10_support="no"])
+default_generations="gen6,gen7,gen75,gen8-bdw,gen8-lp,gen9"
+AC_ARG_WITH([custom-generations],
+    [AC_HELP_STRING([--with-custom-generations=LIST],
+                    [comma-separated list for --with-generations=custom: gen6, gen7, gen75, gen8-bdw, gen8-lp, gen9, gen10 @<:@default=all except gen10@:>@])],
+    [], [with_custom_generations="$default_generations"])
 
 case "$with_generations" in
-    default)
-        enable_gen6_support="yes"
-        enable_gen7_support="yes"
-        enable_gen75_support="yes"
-        enable_gen8_bdw="yes"
-        enable_gen8_lp="yes"
-        enable_gen9_support="yes"
-        enable_gen10_support="no"
-        ;;
-    all)
-        enable_gen6_support="yes"
-        enable_gen7_support="yes"
-        enable_gen75_support="yes"
-        enable_gen8_bdw="yes"
-        enable_gen8_lp="yes"
-        enable_gen9_support="yes"
-        enable_gen10_support="yes"
-        ;;
-    enforced)
-        enable_gen6_support="yes"
-        enable_gen7_support="yes"
-        enable_gen75_support="yes"
-        enable_gen8_bdw="no"
-        enable_gen8_lp="yes"
-        enable_gen9_support="no"
-        enable_gen10_support="no"
-        ;;
-    custom)
-        ;;
+    default) selected_generations="$default_generations" ;;
+    all) selected_generations="$default_generations,gen10" ;;
+    enforced) selected_generations="gen6,gen7,gen75,gen8-lp" ;;
+    custom) selected_generations="$with_custom_generations" ;;
     *)
         AC_MSG_ERROR([invalid generation preset '$with_generations': expected default, all, enforced or custom])
         ;;
 esac
+
+enable_gen6_support="no"
+enable_gen7_support="no"
+enable_gen75_support="no"
+enable_gen8_bdw="no"
+enable_gen8_lp="no"
+enable_gen9_support="no"
+enable_gen10_support="no"
+
+case "$selected_generations" in
+    ,*|*,|*,,*)
+        AC_MSG_ERROR([empty entry in generation list '$selected_generations'])
+        ;;
+esac
+
+remaining_generations="$selected_generations"
+while test -n "$remaining_generations"; do
+    generation=${remaining_generations%%,*}
+    case "$generation" in
+        gen6) enable_gen6_support="yes" ;;
+        gen7) enable_gen7_support="yes" ;;
+        gen75) enable_gen75_support="yes" ;;
+        gen8-bdw) enable_gen8_bdw="yes" ;;
+        gen8-lp) enable_gen8_lp="yes" ;;
+        gen9) enable_gen9_support="yes" ;;
+        gen10) enable_gen10_support="yes" ;;
+        *) AC_MSG_ERROR([invalid custom generation '$generation']) ;;
+    esac
+    case "$remaining_generations" in
+        *,*) remaining_generations=${remaining_generations#*,} ;;
+        *) remaining_generations="" ;;
+    esac
+done
 
 AS_IF([test "$enable_gen7_support" = "yes" && test "$enable_gen6_support" != "yes"],
     [AC_MSG_ERROR([Gen7 support requires Gen6 support])])
