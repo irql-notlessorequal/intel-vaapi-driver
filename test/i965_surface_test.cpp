@@ -56,7 +56,7 @@ protected:
         VA_FOURCC_YV12, VA_FOURCC_IMC1, VA_FOURCC_P010, VA_FOURCC_422H,
         VA_FOURCC_422V, VA_FOURCC_YV16, VA_FOURCC_YUY2, VA_FOURCC_UYVY,
         VA_FOURCC_444P, VA_FOURCC_411P, VA_FOURCC_Y800, VA_FOURCC_RGBA,
-        VA_FOURCC_RGBX, VA_FOURCC_BGRA, VA_FOURCC_BGRX,
+        VA_FOURCC_RGBX, VA_FOURCC_BGRA, VA_FOURCC_BGRX, VA_FOURCC_ARGB,
     };
 };
 
@@ -108,13 +108,12 @@ TEST_F(CreateSurfacesTest, UnsupportedPixelFormats)
         EXPECT_FALSE(info ? info->flag & 1 : false);
 
         attributes.front().value.value.i = fourcc;
-        Surfaces surfaces;
-        EXPECT_NONFATAL_FAILURE(
-            surfaces = createSurfaces(
-                10, 10, VA_RT_FORMAT_YUV420, 1, attributes),
-            "VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT"
-        );
-        EXPECT_NONFATAL_FAILURE(
-            destroySurfaces(surfaces), "VA_STATUS_ERROR_INVALID_SURFACE");
+        VADriverContextP ctx(*this);
+        ASSERT_PTR(ctx);
+        VASurfaceID surface = VA_INVALID_SURFACE;
+        EXPECT_STATUS_EQ(VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT,
+            ctx->vtable->vaCreateSurfaces2(ctx, VA_RT_FORMAT_YUV420, 10, 10,
+                &surface, 1, attributes.data(), attributes.size()));
+        EXPECT_INVALID_ID(surface);
     }
 }

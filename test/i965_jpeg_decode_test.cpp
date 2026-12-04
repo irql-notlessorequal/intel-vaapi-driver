@@ -75,7 +75,7 @@ protected:
         for (size_t row(0); row < (height / vsample); ++row) {
             for (size_t col(0); col < (width / hsample); ++col) {
                 size_t aIdx = (row * pitch) + col;
-                size_t eIdx = (row * vsample * height) + (col * hsample);
+                size_t eIdx = (row * vsample * width) + (col * hsample);
 
                 std::vector<uint8_t> samples;
                 for (size_t i(0); i < vsample; ++i) {
@@ -187,8 +187,8 @@ TEST_P(FourCCTest, Decode)
     ConfigAttribs attribs(1, a);
 
     ASSERT_NO_FAILURE(
-        Surfaces surfaces = createSurfaces(
-            pd->pparam.picture_width, pd->pparam.picture_height, pd->format));
+        Surfaces surfaces = createSurfacesWithPixelFormat(
+            pd->pparam.picture_width, pd->pparam.picture_height, pd->format, pd->fourcc));
     ASSERT_NO_FAILURE(
         VAConfigID config = createConfig(profile, entrypoint, attribs));
     ASSERT_NO_FAILURE(
