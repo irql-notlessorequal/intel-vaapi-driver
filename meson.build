@@ -1,6 +1,6 @@
 project(
   'intel-vaapi-driver', 'c',
-  version : '2.4.6.0',
+  version : '2.4.7.1',
   meson_version : '>= 0.60.0',
   default_options : [ 'warning_level=1',
                       'buildtype=debugoptimized' ])
