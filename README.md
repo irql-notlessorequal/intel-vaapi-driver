@@ -17,11 +17,10 @@ The `NEWS` file contains a more detailed changelog.
 
 # Release schedule
 
-This driver has a single digit count of planned releases, after that this driver will too be strictly
-in maintenance mode, since it's basically feature complete.
+This driver is deemed mostly feature complete aside from some bug fixing, leak fixes and small feature requests.
 
-Until maintenance mode is reached, the driver will continue to increment on the `2.4.x` version branch,
-and then bump the version to `2.5.x` where only fixes for regressions and critical issues will be accepted.
+The versioning will continue to increment on the `2.4.x` version branch, with the plan being to keep releases
+to about a once-a-year period unless a major regression or application incompability is found being the exception.
 
 # Reporting issues
 
