@@ -30,30 +30,32 @@ to about a once-a-year period unless a major regression or application incompabi
 
 # GPU support matrix
 
-| GPU Generation | MPEG-2              | VC1    | H.264 (AVC)         | H.265 (HEVC)        | JPEG                | VP8                 | VP9                    |
-|----------------|---------------------|--------|---------------------|---------------------|---------------------|---------------------|------------------------|
-| G45 (CTG)      | DECODE              |        |                     |                     |                     |                     |                        |
-| ILK (5.x)      | DECODE              |        | DECODE              |                     |                     |                     |                        |
-| SNB (6.x)      | DECODE              | DECODE | DECODE<br>ENCODE[1] |                     |                     |                     |                        |
-| IVB (7.0)      | DECODE<br>ENCODE[1] | DECODE | DECODE<br>ENCODE[1] |                     | DECODE              |                     |                        |
-| HSW (7.5)      | DECODE<br>ENCODE[1] | DECODE | DECODE<br>ENCODE[1] |                     | DECODE              |                     | DECODE[2]              |
-| CHV (8.0 LP)   | DECODE<br>ENCODE[1] | DECODE | DECODE<br>ENCODE[1] | DECODE              | DECODE<br>ENCODE[1] | DECODE<br>ENCODE[1] | DECODE[2]              |
-| BDW (8.0) [3]  | DECODE<br>ENCODE[1] | DECODE | DECODE<br>ENCODE[1] |                     | DECODE              | DECODE              | DECODE[2]              |
-| SKL (9.0) [3]  | DECODE<br>ENCODE[1] | DECODE | DECODE<br>ENCODE[4] | DECODE<br>ENCODE[1] | DECODE<br>ENCODE[1] | DECODE<br>ENCODE[1] | DECODE[2]              |
-| KBL (9.5) [3]  | DECODE<br>ENCODE[1] | DECODE | DECODE<br>ENCODE[4] | DECODE<br>ENCODE[1] | DECODE<br>ENCODE[1] | DECODE<br>ENCODE[1] | DECODE[5]<br>ENCODE[6] |
-| ??? (10.0)     | ?                   | ?      | ?                   | ?                   | ?                   | ?                   | ?                      |
+| GPU Generation | MPEG-2 | VC1 | H.264 (AVC) | H.265 (HEVC) | JPEG | VP8 | VP9 |
+|----------------|--------|-----|-------------|--------------|------|-----|-----|
+| G45 (CTG)      | D      |     |             |              |      |     |     |
+| ILK (5.x)      | D      |     | D           |              |      |     |     |
+| SNB (6.x)      | D      | D   | D, E[^1]    |              |      |     |     |
+| IVB (7.0)      | D, E[^1] | D | D, E[^1]    |              | D    |     |     |
+| HSW (7.5)      | D, E[^1] | D | D, E[^1]    |              | D    |     | D[^2] |
+| CHV (8.0 LP)   | D, E[^1] | D | D, E[^1]    | D            | D, E[^1] | D, E[^1] | D[^2] |
+| BDW (8.0)[^3]  | D, E[^1] | D | D, E[^1]    |              | D    | D   | D[^2] |
+| SKL (9.0)[^3]  | D, E[^1] | D | D, E[^4]    | D, E[^1]     | D, E[^1] | D, E[^1] | D[^2] |
+| KBL (9.5)[^3]  | D, E[^1] | D | D, E[^4]    | D, E[^1]     | D, E[^1] | D, E[^1] | D[^5], E[^6] |
+| ??? (10.0)     | ?      | ?   | ?           | ?            | ?    | ?   | ?   |
 
-[1] - Intel's hardware encoder uses GPU resources during an encode, high GPU load can cause bad encoding performance.
+**D** = decoding support, **E** = encoding support.
 
-[2] - "Hybrid" support only, known to be buggy.
+[^1]: Intel's hardware encoder uses GPU resources during an encode, high GPU load can cause bad encoding performance.
 
-[3] - Supported by the iHD driver, **you shouldn't be using this driver**
+[^2]: "Hybrid" support only, known to be buggy.
 
-[4] - Supports Low Power encoders, which fully offload the work without using GPU resources.
+[^3]: This hardware is supported by the iHD driver, **you shouldn't be using this driver**
 
-[5] - Supports VP9 natively.
+[^4]: Supports the "VDEnc" encoder, which fully offload the work from the GPU's shaders.
 
-[6] - Encoding is supported by this driver, known to be buggy. Likely safe up to 1920x1080 at 60 FPS.
+[^5]: Supports the VP9 codec natively.
+
+[^6]: Encoding is supported by this driver, known to be buggy. Likely safe up to 1920x1080 at 60 FPS.
 
 # License.
 
