@@ -399,6 +399,7 @@ static int intel_mfc_brc_postpack_vbr(struct encode_state *encode_state,
 		// The frame is very small and we are now overflowing the HRD buffer.  Currently this case
 		// does not occur because we ignore overflow in VBR mode.
 		assert(0 && "Overflow in VBR mode");
+		qp_delta = 0;
 	} else if (frame_bits <= mfc_context->brc.target_frame_size[0][slice_type]) {
 		// The frame is smaller than the average size expected for this frame type.
 		if (mfc_context->hrd.current_buffer_fullness[0] >
