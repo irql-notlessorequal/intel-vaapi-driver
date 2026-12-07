@@ -2073,7 +2073,7 @@ pp_set_media_rw_message_surface(VADriverContextP ctx, struct i965_post_processin
 
 }
 
-static void
+static Bool
 gen7_pp_set_media_rw_message_surface(VADriverContextP ctx, struct i965_post_processing_context *pp_context,
 									 const struct i965_surface *surface,
 									 int base_index, int is_target,
@@ -2087,7 +2087,7 @@ gen7_pp_set_media_rw_message_surface(VADriverContextP ctx, struct i965_post_proc
 	const i965_fourcc_info *fourcc_info = get_fourcc_info(fourcc);
 
 	if (fourcc_info == NULL)
-		return;
+		return False;
 
 	if (surface->type == I965_SURFACE_TYPE_SURFACE) {
 		obj_surface = (struct object_surface *)surface->base;
@@ -2238,6 +2238,8 @@ gen7_pp_set_media_rw_message_surface(VADriverContextP ctx, struct i965_post_proc
 									   base_index + 2);
 		}
 	}
+
+	return True;
 }
 
 static int
@@ -3069,16 +3071,18 @@ gen7_pp_plx_avs_initialize(VADriverContextP ctx, struct i965_post_processing_con
 	size_t yuv_to_rgb_coefs_size;
 
 	/* source surface */
-	gen7_pp_set_media_rw_message_surface(ctx, pp_context, src_surface, 0, 0,
-										 src_rect,
-										 width, height, pitch, offset);
+	if (!gen7_pp_set_media_rw_message_surface(ctx, pp_context, src_surface, 0, 0,
+											  src_rect,
+											  width, height, pitch, offset))
+		return VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT;
 	src_width = width[0];
 	src_height = height[0];
 
 	/* destination surface */
-	gen7_pp_set_media_rw_message_surface(ctx, pp_context, dst_surface, 24, 1,
-										 dst_rect,
-										 width, height, pitch, offset);
+	if (!gen7_pp_set_media_rw_message_surface(ctx, pp_context, dst_surface, 24, 1,
+											  dst_rect,
+											  width, height, pitch, offset))
+		return VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT;
 
 	/* sampler 8x8 state */
 	dri_bo_map(pp_context->sampler_state_table.bo_8x8, True);
