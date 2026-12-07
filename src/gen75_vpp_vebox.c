@@ -1480,6 +1480,7 @@ VAStatus hsw_veb_pre_format_convert(VADriverContextP ctx,
 											1,
 											&(proc_ctx->surface_input_vebox));
 			assert(va_status == VA_STATUS_SUCCESS);
+			(void)va_status;
 			obj_surf_input_vebox = SURFACE(proc_ctx->surface_input_vebox);
 			assert(obj_surf_input_vebox);
 

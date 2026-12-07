@@ -4969,6 +4969,7 @@ i965_post_processing(
 										 1,
 										 &out_surface_id);
 			assert(status == VA_STATUS_SUCCESS);
+			(void)status;
 			obj_surface = SURFACE(out_surface_id);
 			assert(obj_surface);
 			i965_check_alloc_surface_bo(ctx, obj_surface, 0, VA_FOURCC_NV12, SUBSAMPLE_YUV420);

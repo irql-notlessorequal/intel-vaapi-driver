@@ -5020,6 +5020,7 @@ gen9_avc_fei_send_surface_mbenc(VADriverContextP ctx,
 												   ALIGN(size, 0x1000),
 												   "fei vme distortion");
 		assert(allocate_flag != 0);
+		(void)allocate_flag;
 	}
 
 	/* fei mb qp  */
@@ -10760,6 +10761,7 @@ gen9_avc_fei_pak_pipeline_prepare(VADriverContextP ctx,
 	assert(obj_buffer != NULL);
 	buffer_store = obj_buffer->buffer_store;
 	assert(size <= buffer_store->bo->size);
+	(void)size;
 	if (avc_priv_surface->res_mb_code_surface.bo != NULL)
 		i965_free_gpe_resource(&avc_priv_surface->res_mb_code_surface);
 	i965_dri_object_to_buffer_gpe_resource(&avc_priv_surface->res_mb_code_surface,

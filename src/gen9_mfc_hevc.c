@@ -1096,6 +1096,7 @@ gen9_hcpe_stop(VADriverContextP ctx,
 
 	vaStatus = i965_MapBuffer(ctx, pPicParameter->coded_buf, (void **)&coded_buffer_segment);
 	assert(vaStatus == VA_STATUS_SUCCESS);
+	(void)vaStatus;
 	*encoded_bits_size = coded_buffer_segment->size * 8;
 	i965_UnmapBuffer(ctx, pPicParameter->coded_buf);
 
