@@ -236,6 +236,7 @@ void object_heap_destroy(object_heap_p heap)
 			obj_index = i % heap->heap_increment;
 			obj = (object_base_p)(heap->bucket[bucket_index] + obj_index * heap->object_size);
 			ASSERT(obj->next_free != ALLOCATED);
+			(void)obj;
 		}
 
 		for (i = 0; i < heap->heap_size / heap->heap_increment; i++) {

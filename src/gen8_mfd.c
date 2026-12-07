@@ -872,6 +872,7 @@ gen8_mfd_avc_decode_init(VADriverContextP ctx,
 	height_in_mbs = pic_param->picture_height_in_mbs_minus1 + 1;
 	assert(width_in_mbs > 0 && width_in_mbs <= 256); /* 4K */
 	assert(height_in_mbs > 0 && height_in_mbs <= 256);
+	(void)height_in_mbs;
 
 	/* Current decoded picture */
 	obj_surface = decode_state->render_object;
