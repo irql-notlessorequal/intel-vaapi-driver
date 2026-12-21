@@ -2047,19 +2047,87 @@ i965_surface_external_memory(VADriverContextP ctx,
 	return VA_STATUS_SUCCESS;
 }
 
+static bool
+i965_is_planar_fourcc(uint32_t fourcc)
+{
+	switch (fourcc) {
+	case VA_FOURCC_NV12:
+	case VA_FOURCC_P010:
+	case VA_FOURCC_YV12:
+	case VA_FOURCC_IMC1:
+	case VA_FOURCC_I420:
+	case VA_FOURCC_IYUV:
+	case VA_FOURCC_IMC3:
+	case VA_FOURCC_I010:
+	case VA_FOURCC_411P:
+	case VA_FOURCC_422H:
+	case VA_FOURCC_YV16:
+	case VA_FOURCC_422V:
+	case VA_FOURCC_444P:
+		return true;
+	default:
+		return false;
+	}
+}
+
+/*
+ * A planar surface can be described either with one layer per plane or
+ * with a single layer holding all of its planes (the form produced by
+ * vaExportSurfaceHandle() with VA_EXPORT_SURFACE_COMPOSED_LAYERS, e.g. one
+ * DRM_FORMAT_NV12 layer with two planes). Rewrite the composed form into
+ * the one-layer-per-plane form handled by i965_surface_external_memory2().
+ */
+static VAStatus
+i965_split_composed_layer(const VADRMPRIMESurfaceDescriptor *in,
+						  VADRMPRIMESurfaceDescriptor *out)
+{
+	unsigned int i, num_planes;
+
+	*out = *in;
+
+	if (in->num_layers != 1 ||
+		in->layers[0].num_planes <= 1 ||
+		!i965_is_planar_fourcc(in->fourcc))
+		return VA_STATUS_SUCCESS;
+
+	num_planes = in->layers[0].num_planes;
+	ASSERT_RET(num_planes <= ARRAY_ELEMS(out->layers), VA_STATUS_ERROR_INVALID_PARAMETER);
+
+	out->num_layers = num_planes;
+	for (i = 0; i < num_planes; i++) {
+		ASSERT_RET(in->layers[0].object_index[i] < in->num_objects, VA_STATUS_ERROR_INVALID_PARAMETER);
+
+		memset(&out->layers[i], 0, sizeof(out->layers[i]));
+		out->layers[i].drm_format = in->layers[0].drm_format;
+		out->layers[i].num_planes = 1;
+		out->layers[i].object_index[0] = in->layers[0].object_index[i];
+		out->layers[i].offset[0] = in->layers[0].offset[i];
+		out->layers[i].pitch[0] = in->layers[0].pitch[i];
+	}
+
+	return VA_STATUS_SUCCESS;
+}
+
 static VAStatus
 i965_surface_external_memory2(VADriverContextP ctx,
 							  struct object_surface *obj_surface,
 							  int external_memory_type,
-							  VADRMPRIMESurfaceDescriptor *memory_attribute)
+							  VADRMPRIMESurfaceDescriptor *descriptor)
 {
 	assert(external_memory_type == I965_SURFACE_MEM_DRM_PRIME_2);
 
 	struct i965_driver_data *i965 = i965_driver_data(ctx);
+	VADRMPRIMESurfaceDescriptor split_descriptor;
+	VADRMPRIMESurfaceDescriptor *memory_attribute = &split_descriptor;
 	unsigned int tiling, swizzle;
+	VAStatus status;
 
-	if (!memory_attribute)
+	if (!descriptor)
 		return VA_STATUS_ERROR_INVALID_PARAMETER;
+
+	status = i965_split_composed_layer(descriptor, &split_descriptor);
+	if (status != VA_STATUS_SUCCESS)
+		return status;
 
 	/* Driver does not support more than one object. */
 	ASSERT_RET(memory_attribute->num_objects == 1, VA_STATUS_ERROR_INVALID_PARAMETER);
