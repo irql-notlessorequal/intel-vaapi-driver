@@ -363,6 +363,7 @@ avc_get_first_mb_bit_offset_with_epb(
 			  buf_size, buf
 		  );
 	assert(ret == 0);
+	(void)ret;
 
 	for (i = 2, j = 2, n = 0; i < buf_size && j < header_size; i++, j++) {
 		if (buf[i] == 0x03 && buf[i - 1] == 0x00 && buf[i - 2] == 0x00)

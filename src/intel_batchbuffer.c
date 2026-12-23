@@ -52,6 +52,7 @@ intel_batchbuffer_reset(struct intel_batchbuffer *batch, int buffer_size)
 		   ring_flag == I915_EXEC_BLT ||
 		   ring_flag == I915_EXEC_BSD ||
 		   ring_flag == I915_EXEC_VEBOX);
+	(void)ring_flag;
 
 	dri_bo_unreference(batch->buffer);
 	batch->buffer = dri_bo_alloc(intel->bufmgr,
@@ -85,6 +86,7 @@ intel_batchbuffer_new(struct intel_driver_data *intel, int flag, int buffer_size
 		   ring_flag == I915_EXEC_BSD ||
 		   ring_flag == I915_EXEC_BLT ||
 		   ring_flag == I915_EXEC_VEBOX);
+	(void)ring_flag;
 
 	if (!buffer_size || buffer_size < BATCH_SIZE) {
 		buffer_size = BATCH_SIZE;

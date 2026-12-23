@@ -1319,6 +1319,8 @@ gen9_hcpd_vp9_decode_init(VADriverContextP ctx,
 	//For BXT, we support only till 4K
 	assert(width_in_mbs > 0 && width_in_mbs <= 256); /* 4K */
 	assert(height_in_mbs > 0 && height_in_mbs <= 256);
+	(void)width_in_mbs;
+	(void)height_in_mbs;
 
 	if (!(i965->codec_info->vp9_dec_profiles & (1U << pic_param->profile)))
 		return VA_STATUS_ERROR_UNSUPPORTED_PROFILE;

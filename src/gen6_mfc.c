@@ -674,6 +674,7 @@ gen6_mfc_stop(VADriverContextP ctx,
 
 	vaStatus = i965_MapBuffer(ctx, pPicParameter->coded_buf, (void **)&coded_buffer_segment);
 	assert(vaStatus == VA_STATUS_SUCCESS);
+	(void)vaStatus;
 	*encoded_bits_size = coded_buffer_segment->size * 8;
 	i965_UnmapBuffer(ctx, pPicParameter->coded_buf);
 
@@ -810,6 +811,7 @@ gen6_mfc_avc_pipeline_slice_programing(VADriverContextP ctx,
 	/* only support for 8-bit pixel bit-depth */
 	assert(pSequenceParameter->bit_depth_luma_minus8 == 0);
 	assert(pSequenceParameter->bit_depth_chroma_minus8 == 0);
+	(void)pSequenceParameter;
 	assert(pPicParameter->pic_init_qp < 52);
 	assert(qp >= 0 && qp < 52);
 
@@ -1202,6 +1204,7 @@ gen6_mfc_avc_batchbuffer_slice(VADriverContextP ctx,
 	/* only support for 8-bit pixel bit-depth */
 	assert(pSequenceParameter->bit_depth_luma_minus8 == 0);
 	assert(pSequenceParameter->bit_depth_chroma_minus8 == 0);
+	(void)pSequenceParameter;
 	assert(pPicParameter->pic_init_qp >= 0 && pPicParameter->pic_init_qp < 52);
 	assert(qp >= 0 && qp < 52);
 
