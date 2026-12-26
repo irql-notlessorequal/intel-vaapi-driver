@@ -2703,6 +2703,11 @@ gen75_mfd_jpeg_decode_init(VADriverContextP ctx,
 
 	/* Current decoded picture */
 	obj_surface = decode_state->render_object;
+
+	/* Wrong layout for this JPEG: reallocate */
+	if (obj_surface->bo && obj_surface->fourcc != fourcc)
+		i965_destroy_surface_storage(obj_surface);
+
 	i965_check_alloc_surface_bo(ctx, obj_surface, 1, fourcc, subsampling);
 
 	dri_bo_unreference(gen7_mfd_context->pre_deblocking_output.bo);
