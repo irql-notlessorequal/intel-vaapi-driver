@@ -168,6 +168,59 @@ protected:
             pd->pparam.components[0].v_sampling_factor); // V
     }
 
+    void decodePicture(VASurfaceID surface, VAImage& image)
+    {
+
+        VAConfigAttrib a = { type:VAConfigAttribRTFormat, value:pd->format };
+        ConfigAttribs attribs(1, a);
+
+        ASSERT_NO_FAILURE(
+            VAConfigID config = createConfig(profile, entrypoint, attribs));
+        ASSERT_NO_FAILURE(
+            VAContextID context = createContext(
+                config, pd->pparam.picture_width, pd->pparam.picture_height, 0,
+                Surfaces(1, surface)));
+        ASSERT_NO_FAILURE(
+            VABufferID sliceDataBufId = createBuffer(
+                context, VASliceDataBufferType, pd->sparam.slice_data_size, 1,
+                pd->slice.data()));
+        ASSERT_NO_FAILURE(
+            VABufferID sliceParamBufId = createBuffer(
+                context, VASliceParameterBufferType, sizeof(pd->sparam), 1,
+                &pd->sparam));
+        ASSERT_NO_FAILURE(
+            VABufferID picBufId = createBuffer(
+                context, VAPictureParameterBufferType, sizeof(pd->pparam), 1,
+                &pd->pparam));
+        ASSERT_NO_FAILURE(
+            VABufferID iqMatrixBufId = createBuffer(
+                context, VAIQMatrixBufferType, sizeof(IQMatrix), 1, &pd->iqmatrix));
+        ASSERT_NO_FAILURE(
+            VABufferID huffTableBufId = createBuffer(
+                context, VAHuffmanTableBufferType, sizeof(HuffmanTable), 1,
+                &pd->huffman));
+
+        ASSERT_NO_FAILURE(beginPicture(context, surface));
+        ASSERT_NO_FAILURE(renderPicture(context, &picBufId));
+        ASSERT_NO_FAILURE(renderPicture(context, &iqMatrixBufId));
+        ASSERT_NO_FAILURE(renderPicture(context, &huffTableBufId));
+        ASSERT_NO_FAILURE(renderPicture(context, &sliceParamBufId));
+        ASSERT_NO_FAILURE(renderPicture(context, &sliceDataBufId));
+        ASSERT_NO_FAILURE(endPicture(context));
+
+        ASSERT_NO_FAILURE(deriveImage(surface, image));
+
+        destroyBuffer(huffTableBufId);
+        destroyBuffer(iqMatrixBufId);
+        destroyBuffer(picBufId);
+        destroyBuffer(sliceParamBufId);
+        destroyBuffer(sliceDataBufId);
+
+        destroyContext(context);
+        destroyConfig(config);
+
+    }
+
     TestPattern::SharedConst testPattern;
     PictureData::SharedConst pd;
 };
@@ -183,48 +236,13 @@ TEST_P(FourCCTest, Decode)
         return;
     }
 
-    VAConfigAttrib a = { type:VAConfigAttribRTFormat, value:pd->format };
-    ConfigAttribs attribs(1, a);
-
     ASSERT_NO_FAILURE(
         Surfaces surfaces = createSurfacesWithPixelFormat(
             pd->pparam.picture_width, pd->pparam.picture_height, pd->format, pd->fourcc));
-    ASSERT_NO_FAILURE(
-        VAConfigID config = createConfig(profile, entrypoint, attribs));
-    ASSERT_NO_FAILURE(
-        VAContextID context = createContext(
-            config, pd->pparam.picture_width, pd->pparam.picture_height, 0,
-            surfaces));
-    ASSERT_NO_FAILURE(
-        VABufferID sliceDataBufId = createBuffer(
-            context, VASliceDataBufferType, pd->sparam.slice_data_size, 1,
-            pd->slice.data()));
-    ASSERT_NO_FAILURE(
-        VABufferID sliceParamBufId = createBuffer(
-            context, VASliceParameterBufferType, sizeof(pd->sparam), 1,
-            &pd->sparam));
-    ASSERT_NO_FAILURE(
-        VABufferID picBufId = createBuffer(
-            context, VAPictureParameterBufferType, sizeof(pd->pparam), 1,
-            &pd->pparam));
-    ASSERT_NO_FAILURE(
-        VABufferID iqMatrixBufId = createBuffer(
-            context, VAIQMatrixBufferType, sizeof(IQMatrix), 1, &pd->iqmatrix));
-    ASSERT_NO_FAILURE(
-        VABufferID huffTableBufId = createBuffer(
-            context, VAHuffmanTableBufferType, sizeof(HuffmanTable), 1,
-            &pd->huffman));
-
-    ASSERT_NO_FAILURE(beginPicture(context, surfaces.front()));
-    ASSERT_NO_FAILURE(renderPicture(context, &picBufId));
-    ASSERT_NO_FAILURE(renderPicture(context, &iqMatrixBufId));
-    ASSERT_NO_FAILURE(renderPicture(context, &huffTableBufId));
-    ASSERT_NO_FAILURE(renderPicture(context, &sliceParamBufId));
-    ASSERT_NO_FAILURE(renderPicture(context, &sliceDataBufId));
-    ASSERT_NO_FAILURE(endPicture(context));
 
     VAImage image{.image_id = VA_INVALID_ID};
-    ASSERT_NO_FAILURE(deriveImage(surfaces.front(), image));
+    decodePicture(surfaces.front(), image);
+    ASSERT_NE(VA_INVALID_ID, image.image_id);
     ASSERT_NO_FAILURE(
         uint8_t *output = mapBuffer<uint8_t>(image.buf));
 
@@ -264,15 +282,49 @@ TEST_P(FourCCTest, Decode)
 
     unmapBuffer(image.buf);
 
-    destroyBuffer(huffTableBufId);
-    destroyBuffer(iqMatrixBufId);
-    destroyBuffer(picBufId);
-    destroyBuffer(sliceParamBufId);
-    destroyBuffer(sliceDataBufId);
+    destroyImage(image);
+    destroySurfaces(surfaces);
+}
+
+TEST_P(FourCCTest, DecodeIntoNV12Surface)
+{
+    struct i965_driver_data *i965(*this);
+    ASSERT_PTR(i965);
+    if (not HAS_JPEG_DECODING(i965)) {
+        RecordProperty("skipped", true);
+        std::cout << "[  SKIPPED ] " << getFullTestName()
+            << " is unsupported on this hardware" << std::endl;
+        return;
+    }
+
+    if (pd->fourcc != VA_FOURCC_IMC3) {
+        RecordProperty("skipped", true);
+        std::cout << "[  SKIPPED ] " << getFullTestName()
+            << " only applies to IMC3 test patterns" << std::endl;
+        return;
+    }
+
+    ASSERT_NO_FAILURE(
+        Surfaces surfaces = createSurfacesWithPixelFormat(
+            pd->pparam.picture_width, pd->pparam.picture_height, pd->format,
+            VA_FOURCC_NV12));
+
+    VAImage image{.image_id = VA_INVALID_ID};
+    decodePicture(surfaces.front(), image);
+    ASSERT_NE(VA_INVALID_ID, image.image_id);
+    ASSERT_NO_FAILURE(
+        uint8_t *output = mapBuffer<uint8_t>(image.buf));
+
+    EXPECT_EQ(3u, image.num_planes);
+    EXPECT_EQ(pd->pparam.picture_width, image.width);
+    EXPECT_EQ(pd->pparam.picture_height, image.height);
+    EXPECT_EQ(static_cast<unsigned int>(VA_FOURCC_IMC3), image.format.fourcc);
+
+    validateImageOutput(image, output);
+
+    unmapBuffer(image.buf);
 
     destroyImage(image);
-    destroyContext(context);
-    destroyConfig(config);
     destroySurfaces(surfaces);
 }
 

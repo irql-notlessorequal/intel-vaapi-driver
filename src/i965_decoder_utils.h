@@ -193,4 +193,11 @@ vp9_ensure_surface_bo(
 	struct object_surface              *obj_surface,
 	const VADecPictureParameterBufferVP9 *pic_param
 );
+
+VAStatus
+jpeg_ensure_surface_bo(
+	VADriverContextP                        ctx,
+	struct object_surface                  *obj_surface,
+	const VAPictureParameterBufferJPEGBaseline *pic_param
+);
 #endif /* I965_DECODER_UTILS_H */

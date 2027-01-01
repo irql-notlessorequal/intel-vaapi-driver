@@ -1280,6 +1280,65 @@ vp9_ensure_surface_bo(
 	return va_status;
 }
 
+VAStatus
+jpeg_ensure_surface_bo(
+	VADriverContextP                        ctx,
+	struct object_surface                  *obj_surface,
+	const VAPictureParameterBufferJPEGBaseline *pic_param
+)
+{
+	unsigned int fourcc;
+	unsigned int subsampling;
+
+	if (pic_param->num_components == 1) {
+		subsampling = SUBSAMPLE_YUV400;
+		fourcc = VA_FOURCC_Y800;
+	} else if (pic_param->num_components == 3) {
+		const int h1 = pic_param->components[0].h_sampling_factor;
+		const int h2 = pic_param->components[1].h_sampling_factor;
+		const int h3 = pic_param->components[2].h_sampling_factor;
+		const int v1 = pic_param->components[0].v_sampling_factor;
+		const int v2 = pic_param->components[1].v_sampling_factor;
+		const int v3 = pic_param->components[2].v_sampling_factor;
+
+		if (h1 == 2 * h2 && h2 == h3 &&
+			v1 == 2 * v2 && v2 == v3) {
+			subsampling = SUBSAMPLE_YUV420;
+			fourcc = VA_FOURCC_IMC3;
+		} else if (h1 == 2 * h2  && h2 == h3 &&
+				   v1 == v2 && v2 == v3) {
+			subsampling = SUBSAMPLE_YUV422H;
+			fourcc = VA_FOURCC_422H;
+		} else if (h1 == h2 && h2 == h3 &&
+				   v1 == v2  && v2 == v3) {
+			subsampling = SUBSAMPLE_YUV444;
+			fourcc = VA_FOURCC_444P;
+		} else if (h1 == 4 * h2 && h2 ==  h3 &&
+				   v1 == v2 && v2 == v3) {
+			subsampling = SUBSAMPLE_YUV411;
+			fourcc = VA_FOURCC_411P;
+		} else if (h1 == h2 && h2 == h3 &&
+				   v1 == 2 * v2 && v2 == v3) {
+			subsampling = SUBSAMPLE_YUV422V;
+			fourcc = VA_FOURCC_422V;
+		} else {
+			return VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT;
+		}
+	} else {
+		return VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT;
+	}
+
+	/* (Re-)allocate the underlying surface buffer store, if necessary */
+	if (!obj_surface->bo || obj_surface->fourcc != fourcc ||
+		obj_surface->subsampling != subsampling) {
+		i965_destroy_surface_storage(obj_surface);
+		return i965_check_alloc_surface_bo(ctx, obj_surface, 1,
+										   fourcc, subsampling);
+	}
+
+	return VA_STATUS_SUCCESS;
+}
+
 static VAStatus
 intel_decoder_check_hevc_parameter(VADriverContextP ctx,
 								   struct decode_state *decode_state)

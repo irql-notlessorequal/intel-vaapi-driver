@@ -2652,58 +2652,23 @@ gen75_mfd_vc1_decode_picture(VADriverContextP ctx,
 	intel_batchbuffer_flush(batch);
 }
 
-static void
+static VAStatus
 gen75_mfd_jpeg_decode_init(VADriverContextP ctx,
 						   struct decode_state *decode_state,
 						   struct gen7_mfd_context *gen7_mfd_context)
 {
 	struct object_surface *obj_surface;
 	VAPictureParameterBufferJPEGBaseline *pic_param;
-	int subsampling = SUBSAMPLE_YUV420;
-	int fourcc = VA_FOURCC_IMC3;
+	VAStatus va_status;
 
 	pic_param = (VAPictureParameterBufferJPEGBaseline *)decode_state->pic_param->buffer;
 
-	if (pic_param->num_components == 1) {
-		subsampling = SUBSAMPLE_YUV400;
-		fourcc = VA_FOURCC_Y800;
-	} else if (pic_param->num_components == 3) {
-		int h1 = pic_param->components[0].h_sampling_factor;
-		int h2 = pic_param->components[1].h_sampling_factor;
-		int h3 = pic_param->components[2].h_sampling_factor;
-		int v1 = pic_param->components[0].v_sampling_factor;
-		int v2 = pic_param->components[1].v_sampling_factor;
-		int v3 = pic_param->components[2].v_sampling_factor;
-
-		if (h1 == 2 * h2 && h2 == h3 &&
-			v1 == 2 * v2 && v2 == v3) {
-			subsampling = SUBSAMPLE_YUV420;
-			fourcc = VA_FOURCC_IMC3;
-		} else if (h1 == 2 * h2  && h2 == h3 &&
-				   v1 == v2 && v2 == v3) {
-			subsampling = SUBSAMPLE_YUV422H;
-			fourcc = VA_FOURCC_422H;
-		} else if (h1 == h2 && h2 == h3 &&
-				   v1 == v2  && v2 == v3) {
-			subsampling = SUBSAMPLE_YUV444;
-			fourcc = VA_FOURCC_444P;
-		} else if (h1 == 4 * h2 && h2 ==  h3 &&
-				   v1 == v2 && v2 == v3) {
-			subsampling = SUBSAMPLE_YUV411;
-			fourcc = VA_FOURCC_411P;
-		} else if (h1 == h2 && h2 == h3 &&
-				   v1 == 2 * v2 && v2 == v3) {
-			subsampling = SUBSAMPLE_YUV422V;
-			fourcc = VA_FOURCC_422V;
-		} else
-			assert(0);
-	} else {
-		assert(0);
-	}
-
 	/* Current decoded picture */
 	obj_surface = decode_state->render_object;
-	i965_check_alloc_surface_bo(ctx, obj_surface, 1, fourcc, subsampling);
+
+	va_status = jpeg_ensure_surface_bo(ctx, obj_surface, pic_param);
+	if (va_status != VA_STATUS_SUCCESS)
+		return va_status;
 
 	dri_bo_unreference(gen7_mfd_context->pre_deblocking_output.bo);
 	gen7_mfd_context->pre_deblocking_output.bo = obj_surface->bo;
@@ -2727,6 +2692,8 @@ gen75_mfd_jpeg_decode_init(VADriverContextP ctx,
 
 	gen7_mfd_context->bitplane_read_buffer.bo = NULL;
 	gen7_mfd_context->bitplane_read_buffer.valid = 0;
+
+	return VA_STATUS_SUCCESS;
 }
 
 static const int va_to_gen7_jpeg_rotation[4] = {
@@ -3548,7 +3515,7 @@ gen75_mfd_jpeg_wa(VADriverContextP ctx,
 	gen75_jpeg_wa_avc_bsd_object(ctx, gen7_mfd_context);
 }
 
-void
+VAStatus
 gen75_mfd_jpeg_decode_picture(VADriverContextP ctx,
 							  struct decode_state *decode_state,
 							  struct gen7_mfd_context *gen7_mfd_context)
@@ -3558,12 +3525,16 @@ gen75_mfd_jpeg_decode_picture(VADriverContextP ctx,
 	VASliceParameterBufferJPEGBaseline *slice_param, *next_slice_param, *next_slice_group_param;
 	dri_bo *slice_data_bo;
 	int i, j, max_selector = 0;
+	VAStatus va_status;
 
 	assert(decode_state->pic_param && decode_state->pic_param->buffer);
 	pic_param = (VAPictureParameterBufferJPEGBaseline *)decode_state->pic_param->buffer;
 
 	/* Currently only support Baseline DCT */
-	gen75_mfd_jpeg_decode_init(ctx, decode_state, gen7_mfd_context);
+	va_status = gen75_mfd_jpeg_decode_init(ctx, decode_state, gen7_mfd_context);
+	if (va_status != VA_STATUS_SUCCESS)
+		return va_status;
+
 	intel_batchbuffer_start_atomic_bcs(batch, 0x1000);
 	gen75_mfd_jpeg_wa(ctx, gen7_mfd_context);
 	intel_batchbuffer_emit_mi_flush(batch);
@@ -3635,6 +3606,8 @@ gen75_mfd_jpeg_decode_picture(VADriverContextP ctx,
 
 	intel_batchbuffer_end_atomic(batch);
 	intel_batchbuffer_flush(batch);
+
+	return VA_STATUS_SUCCESS;
 }
 
 static VAStatus
@@ -3678,15 +3651,13 @@ gen75_mfd_decode_picture(VADriverContextP ctx,
 		break;
 
 	case VAProfileJPEGBaseline:
-		gen75_mfd_jpeg_decode_picture(ctx, decode_state, gen7_mfd_context);
+		vaStatus = gen75_mfd_jpeg_decode_picture(ctx, decode_state, gen7_mfd_context);
 		break;
 
 	default:
 		assert(0);
 		break;
 	}
-
-	vaStatus = VA_STATUS_SUCCESS;
 
 out:
 	return vaStatus;
